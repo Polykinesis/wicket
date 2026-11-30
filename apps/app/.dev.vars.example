@@ -1,3 +1,17 @@
 # Copy to .dev.vars for local development. Never commit the real file.
-# Production: wrangler secret put SESSION_SECRET
+#
+# This file is also where the generated Env type gets its secret names:
+# `cf-typegen` runs `wrangler types --env-file .dev.vars.example`, so every
+# machine and CI generate the same types whatever their own .dev.vars holds. A
+# secret the code reads but this file omits fails typecheck everywhere.
+# Secrets never go in wrangler.jsonc. Production: wrangler secret put <NAME>.
+
+# HMAC key for the dashboard session cookie (packages/shared/src/session.ts).
 SESSION_SECRET="a-long-random-string-for-local-dev-only"
+
+# HMAC key for widget visitor tokens (packages/shared/src/visitor.ts). The
+# widget Worker signs with it and this Worker verifies, so it must equal the
+# widget's value; the one below matches apps/widget/.dev.vars.example.
+# Deliberately not SESSION_SECRET, so a widget-signed token cannot be exchanged
+# for a dashboard session by construction.
+WIDGET_TOKEN_SECRET="a-second-long-random-string-for-local-dev-only"

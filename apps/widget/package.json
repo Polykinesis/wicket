@@ -8,7 +8,7 @@
     "dev": "pnpm assets && wrangler dev",
     "build": "pnpm assets && wrangler deploy --dry-run --outdir dist",
     "typecheck": "tsc --noEmit",
-    "cf-typegen": "WRANGLER_SEND_METRICS=false wrangler types",
+    "cf-typegen": "WRANGLER_SEND_METRICS=false wrangler types --env-file .dev.vars.example",
     "deploy": "pnpm assets && wrangler deploy",
     "seed:dev": "node scripts/seed-dev-config.ts",
     "test-host": "python3 -m http.server 8790 --bind 127.0.0.1 --directory test-host"

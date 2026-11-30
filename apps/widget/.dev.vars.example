@@ -1,7 +1,16 @@
 # Copy to .dev.vars for local development. Never commit the real file.
-# Must equal the app's WIDGET_TOKEN_SECRET: both Workers verify the same token.
-WIDGET_TOKEN_SECRET=<same-value-as-app>
-# Pairs with the TURNSTILE_SITE_KEY var in apps/app/wrangler.jsonc. The value
-# below is Cloudflare's always-passes test secret, right for local dev; use the
-# real widget's secret in production (wrangler secret put TURNSTILE_SECRET_KEY).
+#
+# This file is also where the generated Env type gets its secret names:
+# `cf-typegen` runs `wrangler types --env-file .dev.vars.example`, so every
+# machine and CI generate the same types whatever their own .dev.vars holds. A
+# secret the code reads but this file omits fails typecheck everywhere.
+# Secrets never go in wrangler.jsonc. Production: wrangler secret put <NAME>.
+
+# HMAC key for visitor tokens. This Worker signs and the app verifies, so it
+# must equal the app's value; the one below matches apps/app/.dev.vars.example.
+WIDGET_TOKEN_SECRET="a-second-long-random-string-for-local-dev-only"
+
+# Turnstile secret for siteverify. Pairs with the TURNSTILE_SITE_KEY var in
+# apps/app/wrangler.jsonc. The value below is Cloudflare's always-passes test
+# secret, right for local dev; production uses the real widget's secret.
 TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA
