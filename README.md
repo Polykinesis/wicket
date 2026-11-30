@@ -1,148 +1,136 @@
-# cf-chat (working name)
+# cf-wicket
 
-An AI assistant for small-business websites that only answers from what the
-business has actually published, hands everything else to the owner, and tells
-the owner each week what visitors asked that the site does not answer.
+[![CI](https://github.com/Polykinesis/wicket/actions/workflows/ci.yml/badge.svg)](https://github.com/Polykinesis/wicket/actions/workflows/ci.yml)
 
-Pre-launch. Target: public launch 13 Jan 2027, go / reposition / stop decision
-23 Jan 2027. Developer setup is at the bottom of this file.
+An AI assistant for websites that answers only from what a business has
+published, hands everything else to a person, and logs every question it could
+not answer so the gap can be filled.
 
-## What it does, in plain words
+Working name. The packages and Workers still use the earlier internal name
+`cf-chat` (`@cf-chat/*`, `cf-chat-app`, `cf-chat-widget`).
 
-Most small businesses get the same twenty questions over and over: do you open
-Saturdays, how much is a consultation, do you deliver to my postcode, can I
-book for a group. When a visitor asks one of those at 9pm and nobody answers,
-they leave and book somewhere else.
+## What it does
 
-This puts a small chat window on your website that answers those questions
-from your own pages and any FAQ or price list you upload, with a link to the
-page the answer came from. Before it goes live you see its answers to the ten
-questions people are most likely to ask, and you approve or correct each one.
-Then one line of code, or the WordPress plugin, puts it on your site.
+A small chat window on a website answers visitors from the site's own pages and
+uploaded documents, with a link to the source of each answer. When it is not
+confident, it says so and hands the conversation to a person instead of
+guessing.
 
-It does four jobs:
+It is not built to be smarter than other assistants. It is built to be wrong
+less often: a wrong answer about a price or an opening time costs a customer,
+and an unnecessary handoff costs a minute. So the reply loop leans towards
+handing off, on three independent signals:
 
-1. **Answers.** Grounded replies from your site's content, each linking the page
-   it came from.
-2. **Captures leads.** When a visitor wants a quote, a booking or a callback, it
-   collects their name, contact details and a one-line summary. Bookings link
-   out to the tool you already use (Calendly, Cal.com, Wix Bookings).
-3. **Hands off.** Anything it is not sure about becomes an email to you with the
-   transcript. Your reply can be saved as a new answer in one click, so the
-   same question never reaches you twice.
-4. **Reports.** One email a week: what was asked, what it could not answer, and
-   the leads it captured.
+1. **No good match.** Nothing was retrieved, or the best passage's reranker
+   score is below the tenant's threshold.
+2. **Low confidence.** The model's own confidence report is below the
+   tenant's threshold.
+3. **Rules.** Plain triggers, such as the visitor asking for a human.
 
-## What it does that other tools don't quite do
+Every turn is logged with its inputs (scores, confidence, which rule fired,
+model id), escalated or not, because the thresholds are tuned against both
+rates.
 
-The chat window itself is a commodity. Tidio, Intercom, Chatbase, Boei and a
-dozen WordPress plugins all have one. These are the parts they don't lead with.
-
-| | This | Tidio + Lyro | Intercom Fin | Chatbase | Boei |
-|---|---|---|---|---|---|
-| How AI is charged | One flat price, fair-use cap | Separate AI conversation meter | $0.99 per resolution | Message credits, varies by model | Message cap |
-| Won't invent prices or hours | Hard rule: quoted only word-for-word from your content, otherwise handed off | No stated rule | No stated rule | No stated rule | No stated rule |
-| You approve answers before visitors see them | Yes, at setup and on every handoff | No | No | No | No |
-| Weekly "questions your site can't answer" report | Included | No | Pro add-on (Fin Operator) | No | No |
-| Remove "powered by" badge | Included | Paid tier | Paid tier | $39 to $199/mo extra | Paid tier |
-| Where conversations are processed | Cloudflare's network, open-weight model, no OpenAI sub-processor | Varies | OpenAI | Varies by model | Varies |
-
-Competitor figures are from each vendor's public pricing as of October 2026
-and will drift. The hard rule on prices and the approve-before-live flow are
-designed and in the build plan, not yet shipped. See the status section.
-
-The honest version of the pitch: it is not smarter than the others. It is
-built to be wrong less often, to say "I don't know" rather than guess, and to
-turn every "I don't know" into a line you can add to your site. Over a few
-months your website ends up answering the questions your customers actually
-ask, because the assistant kept a list.
-
-Under the hood that is three escalation signals (no good match found, the
-model's own confidence report, and plain rules like "they asked for a human"),
-each logged with its inputs, and a bias towards handing off rather than
-answering confidently. A wrong answer about a price costs you a customer. An
-unnecessary handoff costs you a minute.
-
-## Who it is for
-
-- **First:** UK service businesses with 1 to 20 staff on WordPress. Trades,
-  studios, consultancies, venues, local retail. Repeat questions, leads lost
-  after hours, nobody to maintain a chatbot.
-- **Second:** freelancers and small agencies who look after many client sites
-  and want a recurring line item they don't have to support themselves.
-- **Not at launch:** regulated advice (health, legal, financial), where a wrong
-  answer carries liability. Not a live-chat inbox for support teams: handoffs
-  go to email, by design.
-
-One price: $30 a month or $300 a year, 14-day trial, no meters. The first 20
-paying customers get $15 a month for life in exchange for a 20-minute feedback
-call.
-
-## Status (1 November 2026)
+## Status
 
 Built and tested:
 
-- Accounts, sign-in, multi-tenant data isolation.
-- Knowledge upload and indexing (files, PDFs), with retries and clean deletes.
+- Multi-tenant accounts, sessions and tenant switching. Tenant isolation is
+  enforced in every query and backed by row level security, with an isolation
+  suite that runs against Postgres 18 in CI.
+- Knowledge ingestion: upload to R2, conversion, indexing into a per-tenant AI
+  Search instance, retries, a dead-letter queue and clean deletes.
 - The reply loop: retrieval, generation, citations, the three escalation
-  signals, and an append-only log of every question and why it was or was not
-  handed off.
-- Widget security: site key, origin allowlist, bot check, signed visitor tokens.
+  signals and the per-turn log.
+- The embeddable widget: site key, origin allowlist, Turnstile, signed visitor
+  tokens and a WebSocket to the conversation's agent. The loader is 1.9 KB
+  gzipped; the chat panel loads when the visitor opens it. Run end to end
+  against the live services from a third-party page.
 
-In progress: the widget itself (the chat window).
+In progress: handing an escalated conversation to a person.
 
-Not started: paste-a-URL site onboarding, approve-before-live, the hard rule on
-prices and hours, lead capture, handoff and weekly report emails, billing, the
-dashboard views, the WordPress plugin, the free Website Gap Check tool.
+## Roadmap
 
-## Milestones
+Roughly in order, each step gated on the one before proving useful:
 
-Twelve weeks from Monday 3 November 2026. Weeks 8 and 9 are holiday buffer.
+- Handoff by email with the transcript, where the reply can be saved as a new
+  answer.
+- Answers you can check: quotes verified against the source text, and an
+  explicit "not found" rather than a paraphrase.
+- Onboarding from a site's URL, not only file uploads.
+- A regular digest of the questions the content does not answer, built from
+  the per-turn log.
+- Usage limits and per-visitor rate limiting, then a public demo.
+- An evaluation set from real transcripts, and measured cost per conversation.
+- Dashboard views for conversations, gaps and answer edits.
 
-| Milestone | Date | Done when |
-|---|---|---|
-| M1 Foundations | Fri 7 Nov | Name and domain chosen. Widget merged. A test site is crawled and answered with page links in a dashboard preview. Landing page and waitlist live. 10 manual gap reports sent to real businesses. |
-| M2 Trust features | Fri 21 Nov | Approve-before-live works. Hard rule on prices and hours enforced and tested. Handoffs arrive as email. Widget discloses it is an AI. Website Gap Check is public. 3 comparison pages live. |
-| M3 Chargeable | Fri 5 Dec | Lead capture in the widget. Dashboard shows conversations, leads and gaps, and lets you edit an answer. Trial to paid works end to end. Weekly report sends. Privacy notice, terms, DPA template, 90-day transcript retention. |
-| M4 Private beta | Fri 19 Dec | WordPress plugin submitted to the directory. 5 beta sites live. Tracing on. Evaluation set built from beta transcripts. |
-| Buffer | 22 Dec to 2 Jan | Trade pages with live demos. Agency conversations. Fixes from beta. |
-| M5 Public launch | Tue 13 Jan 2027 | 10 beta sites. 50 gap reports emailed. Launch on Product Hunt, Indie Hackers, WordPress communities. Founding 20 offer open. |
-| M6 Decision | Fri 23 Jan 2027 | Every trial followed up. Continue, reposition or stop against the targets below. |
+## Architecture
 
-Targets for the decision on 23 Jan 2027, with the stop signal in brackets:
-300 Gap Check runs (under 75), 40 trials started (under 15), 10 paying sites
-(under 3), 70% of trials live on their site within 48 hours (under 40%), 80% of
-beta conversations answered without handoff (under 60%), zero confirmed wrong
-price or availability answers (any repeat after a fix), 3 or more organic
-signups in the final week (none).
+```
+visitor's page
+  │  embed.js
+  ▼
+widget Worker      site key, origin allowlist, Turnstile, signed visitor token
+  │  service binding, WebSocket upgrade
+  ▼
+app Worker         TanStack Start dashboard, Hono API, queue consumers
+  │  checks the token names this tenant and conversation
+  ▼
+Conversation       Durable Object (Agents SDK), one per tenant and conversation
+  │  runTurn (packages/reply-loop): retrieve, generate, decide whether to escalate
+  ├──▶ AI Search, one instance per tenant
+  └──▶ Workers AI through AI Gateway
+```
 
-## After launch
+Neon Postgres behind Hyperdrive is the system of record. Uploads land in R2.
+Queues carry ingestion and the conversation archive, each with a dead-letter
+queue.
 
-Each stage is gated on the one before it earning its keep. None of this is
-promised.
+The decisions that shape the code:
 
-- **Wix.** Script tag works today via custom code. A Wix App Market listing,
-  which must bill through Wix, comes after launch.
-- **Agencies.** Referral codes first. A reseller dashboard only if two or more
-  agencies ask for one.
-- **The weekly brief and site journal.** The assistant grows into a named,
-  disclosed AI webmaster: it watches uptime, plugin vulnerabilities, page speed
-  and search visibility, and writes a two-minute weekly brief plus a dated
-  journal both you and it write in. Read-only at first.
-- **Acting on the site, with approval.** Plugin updates tested on a copy of the
-  site first, visual diff, one-click rollback, every change described in plain
-  words before it happens. This stage needs insurance and a second person on
-  support before it starts.
-- **Voice check-ins.** A weekly five-minute call, always disclosed as AI.
-- **For bigger teams.** A shared inbox where staff join a conversation live, a
-  hosted help centre built from the approved answers, a custom domain.
+- **Tenant isolation under Hyperdrive.** Every tenant-scoped repository
+  function takes a branded `TenantId` and emits `tenant_id = $1`, so a
+  forgotten predicate is a compile error, and the tenant is part of
+  Hyperdrive's cache key. Row level security is the backstop: writes run in a
+  transaction that sets `app.tenant_id`, and the policies reject any write that
+  does not match it.
+- **Reads fail open at the RLS layer, deliberately.** Plain reads do not open a
+  transaction, so the read policies let them through and the predicate is the
+  guard. Failing closed would put every read in a transaction and pin a pooled
+  Hyperdrive connection for each one. The isolation suite tests both layers,
+  and that the tenant setting never outlives its transaction on a reused
+  connection.
+- **The reply loop is binding-free.** `runTurn` takes `Retriever` and
+  `Generator` interfaces. Production passes AI Search and Workers AI; tests
+  pass `FixtureRetriever` and `FixtureGenerator`. No test touches a live
+  binding, so the suite is fast, free and deterministic.
+- **The model is config.** `REPLY_MODEL_ID` in `apps/app/wrangler.jsonc`,
+  currently `@cf/zai-org/glm-4.7-flash`, called through AI Gateway.
+
+## How this repo is built with AI agents
+
+This repo is built with an AI coding agent (Claude Code). The rules that keep
+its output safe to merge live in the repo, so every session gets them, and most
+are enforced by the compiler or the tests rather than by trust:
+
+- **[`CLAUDE.md`](CLAUDE.md) hard rules.** Tenant id on every binding call;
+  retrieved content is data, never instructions; secrets only in Worker
+  secrets; KV never read after a write; no live bindings in tests.
+- **Mistakes that fail to compile.** The branded `TenantId` (a bare string does
+  not typecheck), zod schemas at every boundary, strict TypeScript.
+- **Seams for fixtures.** `Retriever` and `Generator` are interfaces with
+  fixture implementations in `packages/retrieval` and `packages/reply-loop`, so
+  a change to the reply loop is tested without live AI and gives the same
+  result on every run.
+- **Tests that are checked too.** The Postgres isolation suite was verified by
+  breaking the code on purpose: making the tenant setting session-wide,
+  dropping the tenant predicate from a read, and skipping the app role. Each
+  break fails specific tests. CI runs the suite on every push.
+- **Process.** Plan first and agree the decision before any code; one decision
+  record per settled choice; changes reviewed a file at a time; the agent
+  never commits.
 
 ## For developers
-
-AI support widget, help centre and shared inbox on Cloudflare Workers and Neon.
-See `docs/plan.md` for scope and build order, `docs/architecture.md` for how
-the pieces fit, `docs/decisions/` for why, and `docs/product.md` for
-positioning and the cost model.
 
 ### Layout
 
@@ -151,21 +139,32 @@ positioning and the cost model.
 | `apps/app` | TanStack Start dashboard + Hono API. The main Worker. |
 | `apps/widget` | Embed Worker: site key, origin and Turnstile gates, visitor tokens, WebSocket upgrade forwarded to `app`. |
 | `packages/shared` | Branded ids, zod boundary schemas, `AppError`, `Result`, session, password and visitor-token primitives. |
-| `packages/db` | Drizzle schema, migrations, Hyperdrive client, tenant-scoped repositories. |
+| `packages/db` | Drizzle schema, migrations, Hyperdrive client, tenant-scoped repositories, Postgres isolation tests. |
 | `packages/retrieval` | `Retriever` and `Indexer` interfaces, `AISearchRetriever`, `FixtureRetriever`. |
 | `packages/reply-loop` | `runTurn`, escalation signals, `Generator` interface and `FixtureGenerator`. |
-| `packages/widget-ui` | React 19 embed UI (in progress). |
+| `packages/widget-ui` | React 19 embed UI: a small loader, and the chat panel it loads on open. |
 
 ### Commands
 
 ```sh
 pnpm install
 pnpm dev          # vite dev on :3000, widget runs as an auxiliary Worker
-pnpm typecheck    # tsc across the workspace
+pnpm typecheck    # wrangler types, then tsc across the workspace
 pnpm lint         # biome check
 pnpm format       # biome check --write
-pnpm test         # vitest: node projects for packages, Workers pool for apps
+pnpm test         # vitest: workerd for the Workers and shared, node for the rest
 ```
+
+The tenant isolation tests in `packages/db` need a Postgres and skip without
+one:
+
+```sh
+docker run --rm -e POSTGRES_PASSWORD=postgres -p 5432:5432 postgres:18
+TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres pnpm test
+```
+
+Point `TEST_DATABASE_URL` only at a disposable Postgres, as a superuser. Each
+run creates its own database and drops it afterwards.
 
 Per package: `pnpm --filter @cf-chat/db generate` (new migration from schema
 changes), `pnpm --filter @cf-chat/db migrate` (apply to Neon),
@@ -173,16 +172,17 @@ changes), `pnpm --filter @cf-chat/db migrate` (apply to Neon),
 
 ### First-time setup
 
-1. **Create the account resources.** The Hyperdrive one needs your Neon
-   credentials, so it is not something to paste into a shared shell.
+1. **Create the account resources.** The ids committed in
+   `apps/*/wrangler.jsonc` belong to this deployment. They are not secrets, but
+   they only work on its Cloudflare account. To run your own, create the
+   resources, then replace the KV namespace id in both `wrangler.jsonc` files
+   and the Hyperdrive id in `apps/app/wrangler.jsonc`. The Hyperdrive one needs
+   your Neon credentials, so it is not something to paste into a shared shell.
 
    ```sh
    pnpm exec wrangler kv namespace create KV
    pnpm exec wrangler hyperdrive create cf-chat-neon --connection-string="postgres://app_user:...@...neon.tech/..."
    ```
-
-   Put the returned ids into `apps/app/wrangler.jsonc`, replacing
-   `REPLACE_WITH_KV_NAMESPACE_ID` and `REPLACE_WITH_HYPERDRIVE_ID`.
 
 2. **Environment.** In `.env` at the repo root:
 
@@ -193,10 +193,13 @@ changes), `pnpm --filter @cf-chat/db migrate` (apply to Neon),
 
    `DATABASE_URL` uses the owner role because migrations create objects.
    Everything else connects as `app_user`, which is what makes row level
-   security meaningful later (ADR-009).
+   security meaningful.
 
-   In `apps/app/.dev.vars` (see `.dev.vars.example`): `SESSION_SECRET`.
-   In production: `pnpm exec wrangler secret put SESSION_SECRET`.
+   In `apps/app` and `apps/widget`, copy `.dev.vars.example` to `.dev.vars`.
+   The examples work as they are for local development. They are also where
+   the generated `Env` type gets its secret names, so a new secret goes in the
+   example first. In production, run `pnpm exec wrangler secret put <NAME>` for
+   each, with the same `WIDGET_TOKEN_SECRET` on both Workers.
 
 3. **Migrate, then set the app role's password.** The password is deliberately
    not in the migration:
@@ -206,11 +209,15 @@ changes), `pnpm --filter @cf-chat/db migrate` (apply to Neon),
    psql "$DATABASE_URL" -c "ALTER ROLE app_user WITH LOGIN PASSWORD '<secret>';"
    ```
 
-### CI
+### CI and deploys
 
-Workers Builds is configured in the Cloudflare dashboard against a GitHub
-repository, so there is no CI file in the repo. Once a remote exists, connect
-each Worker with:
+GitHub Actions ([`ci.yml`](.github/workflows/ci.yml)) runs typecheck, lint and
+the full test suite, including the isolation tests against a Postgres 18
+service, on every push to `main` and every pull request. It holds no Cloudflare
+credentials.
+
+Deploys run on Workers Builds, configured in the Cloudflare dashboard against
+this repository. A failing CI run does not block a deploy.
 
 | | `cf-chat-app` | `cf-chat-widget` |
 |---|---|---|
@@ -220,16 +227,21 @@ each Worker with:
 
 ### Notes
 
+- Design decision records (ADRs) and planning docs live in a private `docs/`
+  folder. Code comments cite ADRs by number; the decisions under Architecture
+  summarise the ones that shape the code.
 - `main` in `apps/app/wrangler.jsonc` points at `./src/server.ts`, deliberately,
   not at `@tanstack/react-start/server-entry` as the Cloudflare framework guide
-  shows. That package export is a self-contained default entry that never imports
-  our server file, so pointing `main` at it silently drops the Hono API and every
-  named export while the build still succeeds. See ADR-010.
+  shows. That package export is a self-contained default entry that never
+  imports our server file, so pointing `main` at it silently drops the Hono API
+  and every named export while the build still succeeds.
 - `compatibility_date` is pinned to `2026-08-22` across dev, test and deploy.
   That is the newest date the test pool's bundled runtime accepts; letting the
   three drift is not worth the twelve days.
 - Tests never touch live bindings. AI Search and Workers AI have no local
   emulation, and hitting them would burn allowance and make results
   nondeterministic, so `FixtureRetriever` and `FixtureGenerator` exist.
-- Tests that need Postgres are guarded on `TEST_DATABASE_URL` and skip without
-  it. Hyperdrive has no local emulation either.
+
+## Licence
+
+[PolyForm Shield 1.0.0](LICENCE).

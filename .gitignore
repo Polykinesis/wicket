@@ -6,6 +6,7 @@ dist/
 .vite/
 .tanstack/
 docs/
+distill/
 *.tsbuildinfo
 worker-configuration.d.ts
 .env
