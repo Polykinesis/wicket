@@ -2,10 +2,14 @@ import { cloudflareTest } from "@cloudflare/vitest-pool-workers";
 import { defineConfig } from "vitest/config";
 
 /**
- * Bindings are declared here rather than pointing at wrangler.jsonc: the app's
- * `main` is the framework's virtual server entry, which the test pool cannot
- * resolve, and Hyperdrive has no local emulation. Tests needing Postgres are
- * guarded on TEST_DATABASE_URL instead.
+ * Bindings are declared here rather than read from wrangler.jsonc, for two
+ * reasons. `main` (./src/server.ts) imports TanStack Start's server handler,
+ * which resolves modules such as `#tanstack-start-server-fn-resolver` that only
+ * the framework's Vite plugin provides, so the test pool cannot load it as an
+ * entry. And the config declares Workers AI, AI Search and Hyperdrive, none of
+ * which run locally. Tests import modules directly and get only the bindings
+ * below. Tests that need Postgres live in packages/db, guarded on
+ * TEST_DATABASE_URL.
  */
 export default defineConfig({
   plugins: [
