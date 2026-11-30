@@ -1,0 +1,67 @@
+# Verification only. Deploys stay with Workers Builds (see README), so this
+# workflow holds no Cloudflare credentials and has nothing to leak.
+#
+# Actions are pinned to commit SHAs rather than tags: a tag can be moved to
+# different code after review, a SHA cannot.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Typecheck, lint, test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    services:
+      # Same major version as Neon. The tenant isolation tests in packages/db
+      # run against it; without TEST_DATABASE_URL they skip.
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+      WRANGLER_SEND_METRICS: "false"
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Reads the pnpm version from `packageManager` in package.json.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # Turbo runs `wrangler types` first, which generates the gitignored
+      # worker-configuration.d.ts that typecheck needs.
+      - run: pnpm typecheck
+
+      - run: pnpm lint
+
+      - run: pnpm test
