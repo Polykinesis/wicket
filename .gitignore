@@ -17,9 +17,6 @@ worker-configuration.d.ts
 .DS_Store
 **/routeTree.gen.ts
 
-# graft's local graph cache — regenerable, not committed (run `graft build`).
-/graft/
-
 # handoff
 handoff-XXXXXX.md.*
 
