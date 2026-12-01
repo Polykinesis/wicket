@@ -9,6 +9,7 @@ import {
 import type { WidgetSettingsRow, WidgetSiteRow } from "@cf-chat/db/schema";
 import {
   type TenantId,
+  unsafeTenantId,
   type WidgetConfig,
   type WidgetScope,
   type WidgetSiteKey,
@@ -63,7 +64,7 @@ export function buildWidgetConfig(
     ...(settings?.replyTime ? { replyTime: settings.replyTime } : {}),
   };
   return {
-    tenantId: site.tenantId as TenantId,
+    tenantId: unsafeTenantId(site.tenantId),
     origins: site.origins,
     turnstileSiteKey: site.turnstileSiteKey,
     scope,

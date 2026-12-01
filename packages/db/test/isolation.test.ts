@@ -30,6 +30,24 @@ import { withTenant } from "../src/tenant.ts";
  *   repository function emits from its branded `TenantId` argument.
  * - Writes run inside `withTenant`, which sets `app.tenant_id` for the
  *   transaction, and RLS refuses any write that does not match it.
+ *
+ * Covered so far: `sources`, plus append-only `messages`. The other
+ * tenant-scoped tables are not exercised here yet.
+ *
+ * The suite has been checked by breaking the code on purpose. Re-run these
+ * after changing `withTenant`, a repository's predicates or the setup below:
+ *
+ * - `set_config(..., false)` in `withTenant`, making the setting session-wide:
+ *   "does not outlive its transaction on a reused connection" fails, and so
+ *   does "are rejected outside withTenant", because the leaked setting lets a
+ *   later write through.
+ * - The tenant predicate dropped from `listSources` or `findSource`:
+ *   "repository functions outside withTenant return only the caller's rows"
+ *   fails.
+ * - No `set role app_user`, so queries run as the superuser, which bypasses
+ *   RLS: the `current_user` check in `beforeAll` fails the run before any test
+ *   runs. With that check removed too, the RLS read test and all four write
+ *   tests fail.
  */
 
 const databaseUrl = inject("testDatabaseUrl");

@@ -89,8 +89,8 @@ queue.
 The decisions that shape the code:
 
 - **Tenant isolation under Hyperdrive.** Every tenant-scoped repository
-  function takes a branded `TenantId` and emits `tenant_id = $1`, so a
-  forgotten predicate is a compile error, and the tenant is part of
+  function takes a branded `TenantId` and emits `tenant_id = $1`, so calling
+  one without a tenant is a compile error, and the tenant is part of
   Hyperdrive's cache key. Row level security is the backstop: writes run in a
   transaction that sets `app.tenant_id`, and the policies reject any write that
   does not match it.
@@ -107,28 +107,41 @@ The decisions that shape the code:
 - **The model is config.** `REPLY_MODEL_ID` in `apps/app/wrangler.jsonc`,
   currently `@cf/zai-org/glm-4.7-flash`, called through AI Gateway.
 
-## How this repo is built with AI agents
+## How this repo is built with an AI agent
 
-This repo is built with an AI coding agent (Claude Code). The rules that keep
-its output safe to merge live in the repo, so every session gets them, and most
-are enforced by the compiler or the tests rather than by trust:
+This repo is built with an AI coding agent (Claude Code). The rules it works
+under are in [`CLAUDE.md`](CLAUDE.md), so every session starts from them. Where
+a rule can be checked mechanically it is; the rest are conventions, listed as
+such.
 
-- **[`CLAUDE.md`](CLAUDE.md) hard rules.** Tenant id on every binding call;
-  retrieved content is data, never instructions; secrets only in Worker
-  secrets; KV never read after a write; no live bindings in tests.
-- **Mistakes that fail to compile.** The branded `TenantId` (a bare string does
-  not typecheck), zod schemas at every boundary, strict TypeScript.
-- **Seams for fixtures.** `Retriever` and `Generator` are interfaces with
-  fixture implementations in `packages/retrieval` and `packages/reply-loop`, so
-  a change to the reply loop is tested without live AI and gives the same
-  result on every run.
-- **Tests that are checked too.** The Postgres isolation suite was verified by
-  breaking the code on purpose: making the tenant setting session-wide,
-  dropping the tenant predicate from a read, and skipping the app role. Each
-  break fails specific tests. CI runs the suite on every push.
-- **Process.** Plan first and agree the decision before any code; one decision
-  record per settled choice; changes reviewed a file at a time; the agent
-  never commits.
+Enforced:
+
+- **Tenant scoping.** Repository functions and `Retriever.search` take a
+  branded `TenantId`, so a bare string does not typecheck. The
+  [isolation suite](packages/db/test/isolation.test.ts) checks against
+  Postgres 18 in CI that the id reaches the SQL and that row level security
+  rejects mismatched writes. It covers the sources and messages tables so far.
+- **Retrieved content is data.** Chunks and the host page are wrapped in
+  delimiters the content cannot close, with a standing instruction that they
+  are data; [tests](packages/reply-loop/test/prompt.test.ts) try to break out.
+- **No live bindings in tests.** The test pools declare no Workers AI, AI
+  Search or Hyperdrive, so a test that reaches for one fails. `Retriever` and
+  `Generator` have fixture implementations, so reply-loop changes are tested
+  deterministically and for free.
+- **Boundaries.** Strict TypeScript (`noUncheckedIndexedAccess`,
+  `exactOptionalPropertyTypes`), zod on external input, and Biome rejecting
+  `any` and non-null assertions.
+- **The tests are tested.** The isolation suite was checked by breaking the
+  code on purpose: a session-wide tenant setting, a read without the tenant
+  predicate, and running as the superuser instead of `app_user`. Each break
+  turns the run red, and the top of the suite lists what catches it.
+
+Conventions, held by review:
+
+- Secrets only in Worker secrets; KV never read straight after a write.
+- Plan and agree the decision before code; one decision record per settled
+  choice (private, cited by number in code comments); changes reviewed a file
+  at a time; the agent does not commit.
 
 ## For developers
 
