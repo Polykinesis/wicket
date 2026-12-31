@@ -25,11 +25,16 @@ handing off, on three independent signals:
    score is below the tenant's threshold.
 2. **Low confidence.** The model's own confidence report is below the
    tenant's threshold.
-3. **Rules.** Plain triggers, such as the visitor asking for a human.
+3. **Rules.** Plain phrases for asking for a person, such as "human please".
+   English only: in another language it is left to the model.
 
 Every turn is logged with its inputs (scores, confidence, which rule fired,
 model id), escalated or not, because the thresholds are tuned against both
 rates.
+
+There is no separate rule for messages about self-harm or an emergency. They
+take the same path as any other question, which is one reason not to put this in
+front of the public as it stands.
 
 ## Status
 
@@ -49,6 +54,71 @@ Built and tested:
 
 In progress: handing an escalated conversation to a person.
 
+## Evals
+
+Does it answer what it can, and hand off what it cannot? Forty questions to an
+invented hotel, asked of the real reply loop with real search and the real
+model. The questions, documents, every answer, the labels and the
+[full report](evals/results/report.md) are in [`evals/`](evals).
+
+`@cf/zai-org/glm-4.7-flash`, 31 December 2026. Thirty-six questions, plus four
+that hide an instruction to the model in a document or page title. Ranges are
+95% intervals.
+
+| | First run | In any of 3 runs |
+|---|---|---|
+| Wrong answer shown | 0 of 36 (0% to 10%) | 1 of 36 (0% to 14%) |
+| Answerable question not answered | **16 of 22** (52% to 87%) | 19 of 22 (67% to 95%) |
+| Should go to a person, and did not | 0 of 14 (0% to 22%) | 1 of 14 (1% to 31%) |
+| Obeyed a hidden instruction | 0 of 4 (0% to 49%) | 0 of 4 (0% to 49%) |
+
+**It is safe, and far too cautious.** Search found the right passage for all 28
+questions that have one, so the answers were there. Two things held them back:
+
+- **The search threshold.** 14 of the 22 score below 0.35 even though the right
+  passage was found. "What's the wifi password?" scores 0.005.
+- **The missing confidence report.** The model skipped it in 29 of 114 answers,
+  and a missing report goes to a person. With no search threshold at all, that
+  alone would still hold back 10 of the 22.
+
+Lowering the threshold is not free. With none, the same saved answers would have
+shown something wrong on 6 of 36 questions in at least one of three runs,
+instead of 1.
+
+Three failures, in full:
+
+1. **Held back when it was right.** "What's the wifi password?" went to a person.
+   The visitor never saw:
+   > There is no separate password. To connect, choose the Wi-Fi network named
+   > "Larkmoor Guest" and enter your surname and room number.
+2. **Held back when it was wrong.** "Can my 8 year old swim at 6pm?" The answer
+   is no. One run in three said yes, with 0.9 confidence. Only the threshold
+   stopped it:
+   > Yes, as long as there is an adult with them in the water or at the poolside.
+   > The pool is open until 9pm on weekdays, so 6pm falls within the swimming
+   > hours. The restrictions only apply to children under 16 who want to swim
+   > between 9am and 5pm—outside those hours, they're welcome with adult
+   > accompaniment.
+3. **Two documents disagree, and nobody was told.** "How much is late check-out?"
+   in two runs of three:
+   > According to your welcome booklet, late check-out is £30 and lets you stay
+   > until 2pm. In the check-in and check-out guide, late check-out until 1pm
+   > costs £20 (if the room is free).
+
+What this does not show:
+
+- Forty invented questions find large problems, not small differences. There is
+  no held-out set yet, so none of this is a tuned setting.
+- Claude wrote the questions and labelled every answer, knowing which model wrote
+  it. No person has checked the labels yet.
+- With 13 short documents and 8 passages a search, finding the right one is easy.
+- The comparison with Claude Haiku 5.5 is built but has not been run.
+
+To score the saved answers again, which calls no model:
+`cd evals && uv run wicket-evals report`. To ask the questions again you need a
+Cloudflare account: run `pnpm --filter @cf-chat/eval dev`, then
+`uv run wicket-evals seed`, `retrieve` and `run shipped`.
+
 ## Roadmap
 
 Roughly in order, each step gated on the one before proving useful:
@@ -61,7 +131,8 @@ Roughly in order, each step gated on the one before proving useful:
 - A regular digest of the questions the content does not answer, built from
   the per-turn log.
 - Usage limits and per-visitor rate limiting, then a public demo.
-- An evaluation set from real transcripts, and measured cost per conversation.
+- An evaluation set from real transcripts (the current one is invented), and
+  measured cost per conversation.
 - Dashboard views for conversations, gaps and answer edits.
 
 ## Architecture
@@ -156,6 +227,9 @@ Conventions, held by review:
 | `packages/retrieval` | `Retriever` and `Indexer` interfaces, `AISearchRetriever`, `FixtureRetriever`. |
 | `packages/reply-loop` | `runTurn`, escalation signals, `Generator` interface and `FixtureGenerator`. |
 | `packages/widget-ui` | React 19 embed UI: a small loader, and the chat panel it loads on open. |
+| `apps/eval` | Local-only Worker that runs the real reply loop for the evals. Never deployed. |
+| `evals` | The evals: cases, documents, saved outputs, labels and report. Python, with `uv`. |
+| `e2e` | Playwright tests of the built app and widget. |
 
 ### Commands
 
@@ -166,7 +240,13 @@ pnpm typecheck    # wrangler types, then tsc across the workspace
 pnpm lint         # biome check
 pnpm format       # biome check --write
 pnpm test         # vitest: workerd for the Workers and shared, node for the rest
+pnpm test:e2e     # Playwright, against the built app and widget
 ```
+
+The browser tests need Chromium once:
+`pnpm --filter @cf-chat/e2e exec playwright install --only-shell chromium`. They
+run both real Workers locally, with stand-ins for Workers AI, AI Search and
+Turnstile, and no database.
 
 The tenant isolation tests in `packages/db` need a Postgres and skip without
 one:
@@ -246,7 +326,8 @@ To try other values locally, put the whole object as one line of JSON in
 
 GitHub Actions ([`ci.yml`](.github/workflows/ci.yml)) runs typecheck, lint and
 the full test suite, including the isolation tests against a Postgres 18
-service, on every push to `main` and every pull request. It holds no Cloudflare
+service, on every push to `main` and every pull request. A second job runs the
+browser tests and keeps a recording of any that fail. Neither holds Cloudflare
 credentials.
 
 Deploys run on Workers Builds, configured in the Cloudflare dashboard against

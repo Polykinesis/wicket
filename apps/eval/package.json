@@ -1,0 +1,26 @@
+{
+  "name": "@cf-chat/eval",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --port 8799",
+    "typecheck": "tsc --noEmit",
+    "cf-typegen": "WRANGLER_SEND_METRICS=false wrangler types --env-file .dev.vars.example"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "1.25.0",
+    "@cf-chat/reply-loop": "workspace:*",
+    "@cf-chat/retrieval": "workspace:*",
+    "@cf-chat/shared": "workspace:*",
+    "ai": "7.0.93",
+    "workers-ai-provider": "4.0.0",
+    "zod": "4.5.4"
+  },
+  "devDependencies": {
+    "@ai-sdk/provider": "4.0.10",
+    "@types/node": "26.4.1",
+    "vitest": "4.1.11",
+    "wrangler": "4.128.0"
+  }
+}

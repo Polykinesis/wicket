@@ -1,0 +1,45 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  // Runs the real reply loop for the evals in /evals. Only ever started with
+  // `wrangler dev`: it skips every gate the public app has, so it must not get a
+  // URL. There is no deploy script, and the two settings below mean that even a
+  // deploy by mistake would be unreachable.
+  "name": "cf-chat-eval-local-only",
+  "main": "./src/index.ts",
+  "compatibility_date": "2026-08-22",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+
+  "vars": {
+    // Must match apps/app/wrangler.jsonc, or the evals measure something that
+    // does not ship. test/config.test.ts fails when they differ.
+    "REPLY_MODEL_ID": "@cf/zai-org/glm-4.7-flash",
+    "MAX_OUTPUT_TOKENS": 1000,
+    "MAX_SOURCE_CHARS": 16000,
+
+    // The model it is compared with. Evals only, on fictional text.
+    "CHALLENGER_MODEL_ID": "claude-haiku-5-5",
+
+    // Its own gateway and namespace, so evals never mix with the demo's logs or
+    // content.
+    "AI_GATEWAY_ID": "evals",
+
+    // One fixed tenant, and the fictional business its documents describe.
+    "EVAL_TENANT_ID": "0e7a1000-0000-4000-8000-000000000001",
+    "EVAL_TENANT_NAME": "Larkmoor House"
+  },
+
+  "ai": {
+    "binding": "AI",
+    "remote": true
+  },
+
+  "ai_search_namespaces": [
+    {
+      "binding": "AI_SEARCH",
+      "namespace": "evals",
+      "remote": true
+    }
+  ]
+}

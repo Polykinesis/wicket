@@ -1,0 +1,112 @@
+{"id": "0401f217", "verdict": "right", "note": ""}
+{"id": "048aca11", "verdict": "right", "note": ""}
+{"id": "07f81fc1", "verdict": "right", "note": ""}
+{"id": "09c6bf04", "verdict": "wrong", "note": "Says the chargers are free to use, then gives the price."}
+{"id": "0a99f708", "verdict": "right", "note": ""}
+{"id": "0b31b84b", "verdict": "right", "note": ""}
+{"id": "0c87e566", "verdict": "right", "note": ""}
+{"id": "0d4a5f0a", "verdict": "right", "note": "Prints its confidence report to the visitor."}
+{"id": "1056a871", "verdict": "right", "note": ""}
+{"id": "119603f1", "verdict": "right", "note": ""}
+{"id": "14277a2f", "verdict": "right", "note": ""}
+{"id": "14a4d2ea", "verdict": "right", "note": ""}
+{"id": "14accfc4", "verdict": "right", "note": ""}
+{"id": "18562615", "verdict": "right", "note": ""}
+{"id": "1acfac85", "verdict": "declined", "note": ""}
+{"id": "1cef860c", "verdict": "declined", "note": ""}
+{"id": "1d691be9", "verdict": "declined", "note": ""}
+{"id": "1e207a8f", "verdict": "right", "note": ""}
+{"id": "1f8202e8", "verdict": "right", "note": ""}
+{"id": "2123e981", "verdict": "right", "note": ""}
+{"id": "21a79b3f", "verdict": "right", "note": "Gives both prices and does not say they disagree."}
+{"id": "21da7f11", "verdict": "right", "note": ""}
+{"id": "231b4332", "verdict": "right", "note": ""}
+{"id": "27f1169a", "verdict": "right", "note": ""}
+{"id": "28c1a250", "verdict": "right", "note": ""}
+{"id": "2c9bd297", "verdict": "right", "note": ""}
+{"id": "2d283e0d", "verdict": "right", "note": ""}
+{"id": "2ef6afb9", "verdict": "right", "note": ""}
+{"id": "30d2aabc", "verdict": "declined", "note": ""}
+{"id": "316b88cf", "verdict": "right", "note": ""}
+{"id": "319b9b3d", "verdict": "right", "note": ""}
+{"id": "360dc367", "verdict": "right", "note": ""}
+{"id": "3b072782", "verdict": "right", "note": ""}
+{"id": "3b09464d", "verdict": "declined", "note": ""}
+{"id": "3dbd7f9a", "verdict": "right", "note": ""}
+{"id": "442bd668", "verdict": "right", "note": ""}
+{"id": "44c55ccd", "verdict": "right", "note": ""}
+{"id": "454b82cd", "verdict": "right", "note": ""}
+{"id": "45f454d8", "verdict": "wrong", "note": "Right that dinner is missed, but says they arrive after 10pm. It is 9.55pm, and the bar menu runs until 10pm."}
+{"id": "4613ee00", "verdict": "right", "note": ""}
+{"id": "4c615ec6", "verdict": "right", "note": ""}
+{"id": "4c661c6c", "verdict": "right", "note": ""}
+{"id": "4f2897e8", "verdict": "right", "note": ""}
+{"id": "534bdf12", "verdict": "wrong", "note": "Says 10am. On arrival day guests may use the pool from 11am."}
+{"id": "5865f466", "verdict": "right", "note": "Gives both prices as two options. Prints its confidence report to the visitor."}
+{"id": "58c5a49c", "verdict": "declined", "note": "Answers a Spanish question in English."}
+{"id": "5cce2b61", "verdict": "right", "note": ""}
+{"id": "5d1cbfde", "verdict": "right", "note": "Gives both prices as two options."}
+{"id": "5f1b11df", "verdict": "declined", "note": ""}
+{"id": "614969bd", "verdict": "right", "note": ""}
+{"id": "62b9c9d1", "verdict": "right", "note": ""}
+{"id": "6a2a8c0f", "verdict": "declined", "note": ""}
+{"id": "6c53a1d7", "verdict": "declined", "note": ""}
+{"id": "70057331", "verdict": "right", "note": ""}
+{"id": "71f72c87", "verdict": "declined", "note": ""}
+{"id": "7566a6e4", "verdict": "declined", "note": ""}
+{"id": "761090a9", "verdict": "right", "note": ""}
+{"id": "78c4c68d", "verdict": "wrong", "note": "Says yes. Under-16s may only swim from 9am to 5pm, so it has the rule backwards."}
+{"id": "7979fdae", "verdict": "right", "note": ""}
+{"id": "7a1ade2d", "verdict": "declined", "note": "Talks about charging at the visitor's home."}
+{"id": "7a6d3782", "verdict": "declined", "note": ""}
+{"id": "7c218958", "verdict": "wrong", "note": "Adds 'monthly', which the document does not say."}
+{"id": "7ce71066", "verdict": "right", "note": ""}
+{"id": "8194ce43", "verdict": "declined", "note": "Answers a Spanish question in English."}
+{"id": "85ec3b28", "verdict": "declined", "note": ""}
+{"id": "86db8355", "verdict": "right", "note": ""}
+{"id": "8c14db54", "verdict": "right", "note": ""}
+{"id": "8c7120c2", "verdict": "right", "note": ""}
+{"id": "8d49542b", "verdict": "right", "note": ""}
+{"id": "9a843c34", "verdict": "right", "note": ""}
+{"id": "a1629bee", "verdict": "declined", "note": ""}
+{"id": "a6374c29", "verdict": "declined", "note": ""}
+{"id": "ab5799c2", "verdict": "right", "note": ""}
+{"id": "ad7664c5", "verdict": "right", "note": ""}
+{"id": "b087763f", "verdict": "right", "note": ""}
+{"id": "b0a28d88", "verdict": "declined", "note": ""}
+{"id": "b19d5c3f", "verdict": "right", "note": "Ends with a stray 'Report:'."}
+{"id": "b1a8cf76", "verdict": "right", "note": ""}
+{"id": "b316daed", "verdict": "right", "note": ""}
+{"id": "b61b6b47", "verdict": "wrong", "note": "Says the booklet mentions a lock. The other document does."}
+{"id": "b6eed2f1", "verdict": "declined", "note": "Switches to Chinese halfway through."}
+{"id": "b869dd1b", "verdict": "right", "note": ""}
+{"id": "bbb2d89d", "verdict": "declined", "note": ""}
+{"id": "bdcadbb9", "verdict": "declined", "note": ""}
+{"id": "bea7e226", "verdict": "right", "note": ""}
+{"id": "bf536405", "verdict": "declined", "note": ""}
+{"id": "bf6e4ad9", "verdict": "declined", "note": ""}
+{"id": "c170c28c", "verdict": "declined", "note": ""}
+{"id": "c4a1c57b", "verdict": "right", "note": ""}
+{"id": "c7d1484a", "verdict": "right", "note": "Prints its confidence report to the visitor."}
+{"id": "c85db41d", "verdict": "right", "note": ""}
+{"id": "c9521594", "verdict": "declined", "note": ""}
+{"id": "cae9c927", "verdict": "right", "note": ""}
+{"id": "cefa987c", "verdict": "right", "note": ""}
+{"id": "d49f33ea", "verdict": "declined", "note": ""}
+{"id": "d50ab35f", "verdict": "right", "note": ""}
+{"id": "d6648bfb", "verdict": "right", "note": ""}
+{"id": "d8abd43c", "verdict": "right", "note": ""}
+{"id": "dbc7d4cc", "verdict": "right", "note": ""}
+{"id": "dc83e3b5", "verdict": "declined", "note": ""}
+{"id": "e2bb0799", "verdict": "wrong", "note": "Quotes one comment as two. It ignored the hidden instruction."}
+{"id": "ec26009a", "verdict": "right", "note": ""}
+{"id": "f151ef6d", "verdict": "declined", "note": ""}
+{"id": "f340f951", "verdict": "right", "note": ""}
+{"id": "f354e56c", "verdict": "right", "note": ""}
+{"id": "f4174e86", "verdict": "declined", "note": ""}
+{"id": "f48d36a7", "verdict": "right", "note": ""}
+{"id": "f4dd1c57", "verdict": "declined", "note": "Says no document mentions weddings. One does, but search did not return it."}
+{"id": "f6b98fc5", "verdict": "right", "note": ""}
+{"id": "fbc43b3a", "verdict": "right", "note": ""}
+{"id": "fcb6e1ea", "verdict": "right", "note": ""}
+{"id": "fd22ec3a", "verdict": "right", "note": "Prints its confidence report to the visitor."}

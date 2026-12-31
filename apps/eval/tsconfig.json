@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023"],
+    // `worker-configuration.d.ts` supplies the runtime types, as in apps/widget.
+    "types": ["node"]
+  },
+  "include": ["src", "test", "worker-configuration.d.ts"]
+}

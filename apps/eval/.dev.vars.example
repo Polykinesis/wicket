@@ -1,0 +1,4 @@
+# Copy to .dev.vars. Never commit the real file.
+#
+# Only needed to run the evals on Claude. The GLM run uses your wrangler login.
+ANTHROPIC_API_KEY=""
