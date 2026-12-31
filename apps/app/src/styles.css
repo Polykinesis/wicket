@@ -159,15 +159,29 @@ h2 {
   margin-top: 2rem;
 }
 
+/* The chat holds the right half of the window while the page scrolls on the left. */
 @media (min-width: 60rem) {
-  .columns {
-    grid-template-columns: minmax(0, 1fr) 25rem;
-    align-items: start;
+  main.wide:has(.try-chat) {
+    box-sizing: border-box;
+    width: 50%;
+    max-width: none;
+    margin: 0;
+    padding-inline: 2rem;
   }
 
   .try-chat {
-    position: sticky;
-    top: 1.5rem;
+    position: fixed;
+    inset: 0 0 0 50%;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    padding: 1.5rem 2rem;
+    border-left: 1px solid var(--line);
+  }
+
+  .try-chat .chat-box {
+    flex: 1;
+    min-height: 0;
   }
 }
 
