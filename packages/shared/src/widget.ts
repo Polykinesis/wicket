@@ -125,6 +125,17 @@ export const visitorSessionSchema = z.object({
 export type VisitorSession = z.infer<typeof visitorSessionSchema>;
 
 /**
+ * The `type` of the message that carries a conversation so far, sent by the
+ * agent to each socket as it connects: `{ type, messages }`.
+ *
+ * Our own name rather than the SDK's `cf_agent_chat_messages`, because the SDK's
+ * client answers that one by replacing everything on screen. A visitor can ask a
+ * question before the socket opens, and it would be wiped. A client that does
+ * not know this type ignores it.
+ */
+export const CONVERSATION_HISTORY = "conversation_history";
+
+/**
  * Where the visitor is, sent as `UIMessage.metadata.page` on every question
  * and read by the agent as data, never as instruction. Query and fragment are
  * stripped client-side so a session id in a URL never reaches the prompt or

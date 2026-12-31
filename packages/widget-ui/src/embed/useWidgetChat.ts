@@ -1,10 +1,12 @@
 import type { PageContext, VisitorSession, WidgetPublicConfig } from "@cf-chat/shared/widget";
 import { useAgentChat } from "agents/chat/react";
 import { useAgent } from "agents/react";
+import type { UIMessage } from "ai";
 import { useCallback, useMemo, useRef } from "react";
 import { buildTurns, type TurnView } from "../turn.ts";
 import type { WidgetClient } from "./client.ts";
 import type { ConnectionState } from "./connection.ts";
+import { mergeHistory, readHistoryMessage } from "./history.ts";
 import { currentPage } from "./page.ts";
 import type { SessionStore } from "./session.ts";
 import type { TurnstileChallenge } from "./turnstile.ts";
@@ -44,7 +46,8 @@ const isTerminalClose = (code: number): boolean => code === 1008 || (code >= 400
  * it into a header for the hop to `app` (ADR-016).
  *
  * `getInitialMessages: null` because the widget Worker has no HTTP route for
- * message history; the agent sends it over the socket on connect.
+ * message history. `Conversation` sends it over the socket on every connect
+ * instead, and `history.ts` merges it into what is on screen.
  */
 export function useWidgetChat(options: WidgetChatOptions): WidgetChat {
   const { siteKey, client, turnstile, store, turnstileContainer, initialConfig } = options;
@@ -52,6 +55,10 @@ export function useWidgetChat(options: WidgetChatOptions): WidgetChat {
   // The socket controller must exist before `useAgent` runs, and the agent
   // must exist before the controller can act. A ref closes the loop.
   const agentRef = useRef<{ reconnect(): void; close(): void } | null>(null);
+  // The same loop the other way: the socket's handler needs the chat's setter.
+  const setMessagesRef = useRef<((update: (shown: UIMessage[]) => UIMessage[]) => void) | null>(
+    null,
+  );
   // The session is written here before `reconnect()` can ask for it, and the
   // reconnect itself waits a microtask. `useConnection`'s effect (which calls
   // `open`) runs before `useAgent`'s own effect has pushed the new query into
@@ -105,10 +112,23 @@ export function useWidgetChat(options: WidgetChatOptions): WidgetChat {
       }
     },
     onConnectionError: () => dispatch({ type: "gate_refused" }),
+    onMessage: (event) => {
+      const saved = readHistoryMessage(event.data);
+      if (saved) {
+        setMessagesRef.current?.((shown) => mergeHistory(saved, shown));
+      }
+    },
   });
   agentRef.current = agent;
 
-  const { messages, status, sendMessage } = useAgentChat({ agent, getInitialMessages: null });
+  const { messages, status, sendMessage, setMessages } = useAgentChat({
+    agent,
+    getInitialMessages: null,
+    // `setMessages` is only used to show what the server already holds. Left on,
+    // it would send the whole conversation straight back to be saved again.
+    syncMessagesToServer: false,
+  });
+  setMessagesRef.current = setMessages;
 
   const turns = useMemo(() => buildTurns(messages, status), [messages, status]);
   const page = useMemo(() => currentPage(), []);

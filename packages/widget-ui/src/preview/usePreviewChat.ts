@@ -50,8 +50,9 @@ export function usePreviewChat(name: string, history: UIMessage[]): PreviewChat 
 }
 
 /**
- * The conversation so far. The agent does not send it on connect, so without
- * this the panel would look empty while the model still saw every earlier turn.
+ * The conversation so far, read before the preview connects so the panel never
+ * shows an empty state first. The agent also sends it on connect, for the embed,
+ * which has no route to read it from (`embed/history.ts`); this hook ignores that.
  *
  * Never rejects: the preview works without its history, so failing to read it is
  * worth a line in the console and not an error on the page.

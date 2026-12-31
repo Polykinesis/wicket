@@ -9,6 +9,7 @@ import {
 } from "@cf-chat/reply-loop";
 import { AISearchRetriever, type RetrievedChunk } from "@cf-chat/retrieval";
 import {
+  CONVERSATION_HISTORY,
   type ConversationId,
   DEFAULT_ESCALATION_THRESHOLDS,
   type EscalationThresholds,
@@ -112,6 +113,12 @@ export class Conversation extends AIChatAgent<Cloudflare.Env, ConversationState>
       sessionKey: ctx.request.headers.get(USAGE_SESSION_HEADER) ?? UNKNOWN_CLIENT,
       clientKey: ctx.request.headers.get(USAGE_CLIENT_HEADER) ?? UNKNOWN_CLIENT,
     } satisfies ReplyCaller);
+    // `AIChatAgent` sends a new socket the reply in progress but not the
+    // messages before it, so a visitor who reloaded saw an empty panel while the
+    // model still remembered the conversation.
+    if (this.messages.length > 0) {
+      connection.send(JSON.stringify({ type: CONVERSATION_HISTORY, messages: this.messages }));
+    }
   }
 
   override async onChatMessage(_onFinish: unknown): Promise<Response> {
