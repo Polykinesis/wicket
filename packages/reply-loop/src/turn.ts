@@ -11,7 +11,7 @@ import {
   checkSelfReport,
   type EscalationDecision,
 } from "./escalation.ts";
-import type { Generator, GeneratorMessage, SelfReport, TurnContext } from "./types.ts";
+import type { Generator, GeneratorMessage, SelfReport, TokenUsage, TurnContext } from "./types.ts";
 
 /**
  * What one visitor turn produces, in the order it produces it.
@@ -33,6 +33,8 @@ export interface TurnSummary {
   readonly topScore: number | null;
   readonly scoreKind: ScoreKind | null;
   readonly chunkCount: number;
+  /** What was retrieved, best first, so a bad turn can be traced to its passages. */
+  readonly chunkIds: readonly string[];
   readonly confidence: number | null;
   readonly decision: EscalationDecision;
   readonly modelId: string;
@@ -42,6 +44,8 @@ export interface TurnSummary {
    * that tenant's instance.
    */
   readonly thresholdApplied: boolean;
+  /** Null when no model ran, or it stopped before reporting. Never zero. */
+  readonly usage: TokenUsage | null;
 }
 
 export interface TurnInput {
@@ -80,10 +84,12 @@ export async function* runTurn(input: TurnInput): AsyncIterable<TurnEvent> {
         topScore: null,
         scoreKind: null,
         chunkCount: 0,
+        chunkIds: [],
         confidence: null,
         decision: hardRule,
         modelId,
         thresholdApplied: false,
+        usage: null,
       },
     };
     return;
@@ -113,16 +119,19 @@ export async function* runTurn(input: TurnInput): AsyncIterable<TurnEvent> {
         topScore: null,
         scoreKind: null,
         chunkCount: 0,
+        chunkIds: [],
         confidence: null,
         decision,
         modelId,
         thresholdApplied: false,
+        usage: null,
       },
     };
     return;
   }
 
   const chunks = retrieved.value;
+  const chunkIds = chunks.map((chunk) => chunk.id);
   // Emitted before the answer so a client can render citations alongside the
   // text as it streams rather than after it finishes.
   yield { type: "sources", chunks };
@@ -139,10 +148,12 @@ export async function* runTurn(input: TurnInput): AsyncIterable<TurnEvent> {
         topScore: assessment.topScore,
         scoreKind: assessment.scoreKind,
         chunkCount: chunks.length,
+        chunkIds,
         confidence: null,
         decision: assessment.decision,
         modelId,
         thresholdApplied: assessment.thresholdApplied,
+        usage: null,
       },
     };
     return;
@@ -171,10 +182,12 @@ export async function* runTurn(input: TurnInput): AsyncIterable<TurnEvent> {
         topScore: assessment.topScore,
         scoreKind: assessment.scoreKind,
         chunkCount: chunks.length,
+        chunkIds,
         confidence: null,
         decision,
         modelId,
         thresholdApplied: assessment.thresholdApplied,
+        usage: null,
       },
     };
     return;
@@ -182,6 +195,7 @@ export async function* runTurn(input: TurnInput): AsyncIterable<TurnEvent> {
 
   let answer = "";
   let report: SelfReport | null = null;
+  let usage: TokenUsage | null = null;
   let failed = false;
   for await (const chunk of generated.value) {
     switch (chunk.type) {
@@ -191,6 +205,9 @@ export async function* runTurn(input: TurnInput): AsyncIterable<TurnEvent> {
         break;
       case "self-report":
         report = chunk.report;
+        break;
+      case "usage":
+        usage = chunk.usage;
         break;
       case "error":
         // Mid-stream: the visitor is already reading a partial answer, so the
@@ -240,10 +257,12 @@ export async function* runTurn(input: TurnInput): AsyncIterable<TurnEvent> {
       topScore: assessment.topScore,
       scoreKind: assessment.scoreKind,
       chunkCount: chunks.length,
+      chunkIds,
       confidence: failed || !answered ? null : (report?.confidence ?? null),
       decision,
       modelId,
       thresholdApplied: assessment.thresholdApplied,
+      usage,
     },
   };
 }

@@ -93,7 +93,11 @@ export const escalationDataSchema = z.discriminatedUnion("escalated", [
   z.object({
     escalated: z.literal(true),
     signal: z.union([z.literal(1), z.literal(2), z.literal(3)]),
-    rule: z.enum(ESCALATION_RULES),
+    // Null for a rule this bundle does not know. An open tab keeps its bundle
+    // until it reloads, so a newer server will send one sooner or later. Failing
+    // the parse would drop the escalation and show the canned handoff sentence
+    // as if it were a sourced answer.
+    rule: z.enum(ESCALATION_RULES).nullable().catch(null),
     reason: z.string().max(500),
   }),
 ]);

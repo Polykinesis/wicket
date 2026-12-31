@@ -98,13 +98,6 @@ const TURN_STATES = {
       "ready",
     ),
   ],
-  person_sensitive: [
-    deriveTurn(
-      "I want a refund for last month",
-      assistant(escalated("sensitive_topic", 3), canned()),
-      "ready",
-    ),
-  ],
   unavailable: [deriveTurn(QUESTION, assistant(escalated("retrieval_failed", 1)), "ready")],
   failed: [deriveTurn(QUESTION, assistant(), "error")],
   conversation: [

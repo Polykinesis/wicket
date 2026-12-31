@@ -53,7 +53,6 @@ export const ESCALATION_RULES = [
   "model_requested_human",
   "below_confidence_threshold",
   "asked_for_human",
-  "sensitive_topic",
 ] as const;
 export type EscalationRule = (typeof ESCALATION_RULES)[number];
 

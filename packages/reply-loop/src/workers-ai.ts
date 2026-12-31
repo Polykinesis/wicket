@@ -2,11 +2,17 @@ import { err, ok, type Result } from "@cf-chat/shared";
 import { type LanguageModel, stepCountIs, streamText } from "ai";
 import { parseSelfReport, REPORT_CONFIDENCE_TOOL, replyTools } from "./output.ts";
 import { buildSystemPrompt } from "./prompt.ts";
-import type { GenerationChunk, GenerationError, GenerationInput, Generator } from "./types.ts";
+import type {
+  GenerationChunk,
+  GenerationError,
+  GenerationInput,
+  Generator,
+  TokenUsage,
+} from "./types.ts";
 
 export interface WorkersAIGeneratorOptions {
-  /** Falls back to the tenant's own name being unavailable at construction. */
-  readonly tenantName?: string;
+  /** Null when it could not be read. The prompt then says "this company". */
+  readonly tenantName?: string | null;
   readonly temperature?: number;
   readonly maxOutputTokens?: number;
 }
@@ -39,7 +45,7 @@ export class WorkersAIGenerator implements Generator {
         model: this.#model,
         system: buildSystemPrompt({
           chunks: input.chunks,
-          tenantName: this.#options.tenantName ?? "this company",
+          tenantName: this.#options.tenantName ?? null,
           context: input.context,
         }),
         messages: input.messages.map((message) => ({
@@ -73,7 +79,7 @@ export class WorkersAIGenerator implements Generator {
 }
 
 /**
- * Narrow the SDK's stream part union to the three things the reply loop cares
+ * Narrow the SDK's stream part union to the four things the reply loop cares
  * about. Parts we ignore (reasoning, step boundaries, tool input deltas) are
  * ignored deliberately: adding them to `GenerationChunk` would put SDK
  * vocabulary into an interface whose whole point is to hide it.
@@ -112,10 +118,34 @@ async function* toGenerationChunks(stream: AsyncIterable<unknown>): AsyncIterabl
       continue;
     }
 
+    if (typed.type === "finish" && "totalUsage" in part) {
+      const usage = toTokenUsage(part.totalUsage);
+      if (usage) {
+        yield { type: "usage", usage };
+      }
+      continue;
+    }
+
     if (typed.type === "error" && "error" in part) {
       yield { type: "error", error: classify(part.error) };
     }
   }
+}
+
+/**
+ * `workers-ai-provider` reports zeros when the model sent no usage. A prompt is
+ * never zero tokens, so zero input means "not reported" and the whole count is
+ * dropped: a logged zero would read as a free reply.
+ */
+function toTokenUsage(raw: unknown): TokenUsage | null {
+  if (typeof raw !== "object" || raw === null) {
+    return null;
+  }
+  const { inputTokens, outputTokens } = raw as Record<string, unknown>;
+  if (typeof inputTokens !== "number" || inputTokens <= 0) {
+    return null;
+  }
+  return { inputTokens, outputTokens: typeof outputTokens === "number" ? outputTokens : null };
 }
 
 /**

@@ -1,4 +1,5 @@
 import {
+  DEFAULT_ESCALATION_THRESHOLDS,
   newConversationId,
   newSourceId,
   newTenantId,
@@ -11,11 +12,17 @@ import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { connect, type DbConnection } from "../src/client.ts";
 import {
+  insertMessages,
+  insertQuestionLog,
+  listMessages,
+} from "../src/repositories/conversations.ts";
+import {
   findSource,
   type InsertSource,
   insertSource,
   listSources,
 } from "../src/repositories/sources.ts";
+import { findReplySettings } from "../src/repositories/tenants.ts";
 import { conversations, messages, sources, tenants } from "../src/schema.ts";
 import { withTenant } from "../src/tenant.ts";
 
@@ -31,8 +38,8 @@ import { withTenant } from "../src/tenant.ts";
  * - Writes run inside `withTenant`, which sets `app.tenant_id` for the
  *   transaction, and RLS refuses any write that does not match it.
  *
- * Covered so far: `sources`, plus append-only `messages`. The other
- * tenant-scoped tables are not exercised here yet.
+ * Covered so far: `sources`, plus append-only `messages` and `question_log`. The
+ * other tenant-scoped tables are not exercised here yet.
  *
  * The suite has been checked by breaking the code on purpose. Re-run these
  * after changing `withTenant`, a repository's predicates or the setup below:
@@ -217,6 +224,87 @@ describe.skipIf(databaseUrl === null)("tenant isolation in Postgres", () => {
       >`select content from messages where id = ${messageA}`;
       expect(row?.content).toBe("original");
     });
+  });
+
+  describe("the turn log", () => {
+    const logRow = (id: string) => ({
+      id,
+      conversationId: conversationA,
+      question: "Is the pool open?",
+      topScore: 0.8,
+      scoreKind: "reranker",
+      chunkCount: 2,
+      chunkIds: ["k1", "k2"],
+      confidence: 0.9,
+      escalated: false,
+      signal: null,
+      rule: null,
+      modelId: "test",
+      inputTokens: 4100,
+      outputTokens: null,
+      firstTextMs: 900,
+      latencyMs: 2500,
+      isPreview: true,
+    });
+
+    it("stores a turn's detail once, however often it is delivered", async () => {
+      const id = crypto.randomUUID();
+      const write = () =>
+        withTenant(app.db, tenantA, (tx) => insertQuestionLog(tx, tenantA, logRow(id)));
+      expect(await write()).toMatchObject({
+        chunkIds: ["k1", "k2"],
+        inputTokens: 4100,
+        outputTokens: null,
+        firstTextMs: 900,
+        latencyMs: 2500,
+        isPreview: true,
+      });
+      expect(await write()).toBeUndefined();
+    });
+
+    it("refuses a row for another tenant", async () => {
+      const code = await rejectionCode(
+        withTenant(app.db, tenantB, (tx) =>
+          insertQuestionLog(tx, tenantA, logRow(crypto.randomUUID())),
+        ),
+      );
+      expect(code).toBe(RLS_VIOLATION);
+    });
+
+    it("reads a transcript in order, question first when the times are equal", async () => {
+      const at = new Date("2027-01-01T10:00:00Z");
+      const row = (role: "user" | "assistant", content: string, createdAt: Date) => ({
+        id: crypto.randomUUID(),
+        conversationId: conversationA,
+        role,
+        content,
+        createdAt,
+      });
+      await withTenant(app.db, tenantA, (tx) =>
+        insertMessages(tx, tenantA, [
+          row("assistant", "second answer", new Date(at.getTime() + 2000)),
+          row("assistant", "first answer", at),
+          row("user", "second question", new Date(at.getTime() + 1000)),
+          row("user", "first question", at),
+        ]),
+      );
+      const transcript = await listMessages(app.db, tenantA, conversationA);
+      expect(transcript.slice(-4).map((message) => message.content)).toEqual([
+        "first question",
+        "first answer",
+        "second question",
+        "second answer",
+      ]);
+      expect(await listMessages(app.db, tenantB, conversationA)).toEqual([]);
+    });
+  });
+
+  it("reads the tenant's name with its thresholds, for the prompt", async () => {
+    expect(await findReplySettings(app.db, tenantA)).toEqual({
+      thresholds: DEFAULT_ESCALATION_THRESHOLDS,
+      tenantName: "Tenant A",
+    });
+    expect((await findReplySettings(app.db, newTenantId())).tenantName).toBeNull();
   });
 
   describe("the tenant setting", () => {

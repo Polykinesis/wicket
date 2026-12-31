@@ -92,6 +92,35 @@ describe("WorkersAIGenerator", () => {
     });
   });
 
+  it("reports the tokens spent, and nothing when the provider sent no count", async () => {
+    const usageOf = async (finish: LanguageModelV4StreamPart) => {
+      const chunks: LanguageModelV4StreamPart[] = [
+        { type: "stream-start", warnings: [] },
+        ...text("t1", "ok"),
+        finish,
+      ];
+      const model = new MockLanguageModelV4({
+        doStream: async () => ({ stream: simulateReadableStream({ chunks }) }),
+      });
+      const result = await new WorkersAIGenerator(model, "m").stream(input);
+      if (!result.ok) throw new Error("did not start");
+      return (await drain(result.value)).chunks.filter((c) => c.type === "usage");
+    };
+
+    expect(await usageOf(FINISH)).toEqual([
+      { type: "usage", usage: { inputTokens: 10, outputTokens: 5 } },
+    ]);
+    // What workers-ai-provider sends when the model reported nothing.
+    const unreported: LanguageModelV4StreamPart = {
+      ...FINISH,
+      usage: {
+        inputTokens: { total: 0, noCache: 0, cacheRead: undefined, cacheWrite: undefined },
+        outputTokens: { total: 0, text: 0, reasoning: undefined },
+      },
+    };
+    expect(await usageOf(unreported)).toEqual([]);
+  });
+
   it("emits no self report when the model skipped the tool call, so signal 2 escalates", async () => {
     const generator = new WorkersAIGenerator(
       modelEmitting(text("t1", "Probably about two weeks.")),

@@ -64,6 +64,13 @@
       "when": 1793546130800,
       "tag": "0008_widget_tables_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798714641501,
+      "tag": "0009_question_log_turn_detail",
+      "breakpoints": true
     }
   ]
 }

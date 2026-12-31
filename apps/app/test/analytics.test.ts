@@ -1,6 +1,12 @@
 import { newConversationId, newTenantId, newVisitorId } from "@cf-chat/shared";
 import { describe, expect, it, vi } from "vitest";
-import { type AnalyticsDeps, analyticsOne } from "../src/analytics.ts";
+import {
+  type AnalyticsDeps,
+  type AnalyticsMessage,
+  analyticsDeadLetterBatch,
+  analyticsOne,
+  turnRows,
+} from "../src/analytics.ts";
 import { dispatchBatch, type QueueHandlers } from "../src/queues.ts";
 
 const tenantId = newTenantId();
@@ -83,6 +89,101 @@ describe("analyticsOne", () => {
       true,
     );
     expect(recorded[0]).toMatchObject({ confidence: null });
+  });
+});
+
+/** A turn as the current agent sends it: its own id and times. */
+function timedTurn(overrides: Partial<AnalyticsMessage> = {}): AnalyticsMessage {
+  return {
+    ...(turn() as AnalyticsMessage),
+    turnId: crypto.randomUUID(),
+    askedAt: "2026-12-31T10:00:00.000Z",
+    answeredAt: "2026-12-31T10:00:02.500Z",
+    chunkIds: ["k1", "k2", "k3"],
+    inputTokens: 4100,
+    outputTokens: 180,
+    firstTextMs: 900,
+    latencyMs: 2500,
+    isPreview: false,
+    ...overrides,
+  };
+}
+
+function rowIds(message: AnalyticsMessage) {
+  const { messages, log } = turnRows(conversationId, message);
+  return [...messages.map((row) => row.id), log.id];
+}
+
+describe("turnRows", () => {
+  it("gives the same question asked twice its own rows", () => {
+    const ids = [...rowIds(timedTurn()), ...rowIds(timedTurn())];
+    expect(new Set(ids).size).toBe(6);
+  });
+
+  it("gives a redelivered turn the same rows", () => {
+    const message = timedTurn();
+    expect(rowIds(message)).toEqual(rowIds({ ...message }));
+  });
+
+  it("keeps the times the turn happened, not the time it was written", () => {
+    const { messages, log } = turnRows(conversationId, timedTurn());
+    expect(messages.map((row) => row.createdAt?.toISOString())).toEqual([
+      "2026-12-31T10:00:00.000Z",
+      "2026-12-31T10:00:02.500Z",
+    ]);
+    expect(log.createdAt?.toISOString()).toBe("2026-12-31T10:00:00.000Z");
+  });
+
+  it("carries what the turn cost, what it read and whether it was a preview", () => {
+    expect(turnRows(conversationId, timedTurn({ isPreview: true })).log).toMatchObject({
+      chunkIds: ["k1", "k2", "k3"],
+      inputTokens: 4100,
+      outputTokens: 180,
+      firstTextMs: 900,
+      latencyMs: 2500,
+      isPreview: true,
+    });
+  });
+
+  it("still records a message queued before turns had an id", () => {
+    const old = turn() as AnalyticsMessage;
+    const { messages, log } = turnRows(conversationId, old);
+    expect(messages).toHaveLength(2);
+    expect(rowIds(old)).toEqual(rowIds({ ...old }));
+    expect(log).toMatchObject({ inputTokens: null, latencyMs: null, isPreview: false });
+    expect(log.createdAt).toBeUndefined();
+  });
+});
+
+describe("what reaches the logs when a turn is lost", () => {
+  const SECRET = "my card number is 4111";
+
+  it("names the turn and never the visitor's words, when dead-lettered", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const message = timedTurn({ question: SECRET, answer: SECRET });
+    await analyticsDeadLetterBatch({
+      messages: [{ body: message, ack: vi.fn() }],
+    } as unknown as MessageBatch<unknown>);
+    const written = JSON.stringify(log.mock.calls);
+    expect(written).toContain(message.turnId);
+    expect(written).not.toContain(SECRET);
+    log.mockRestore();
+  });
+
+  it("drops the query parameters a failed insert puts in its error", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { deps } = harness(async () => {
+      // The shape of a DrizzleQueryError.
+      throw Object.assign(new Error(`Failed query: insert\nparams: ${SECRET}`), {
+        params: [SECRET],
+        cause: Object.assign(new Error("too many connections"), { code: "53300" }),
+      });
+    });
+    expect(await analyticsOne(timedTurn({ question: SECRET }), deps)).toBe(false);
+    const [, detail] = log.mock.calls[0] ?? [];
+    expect(detail).toMatchObject({ cause: { code: "53300", message: "too many connections" } });
+    expect(JSON.stringify(detail)).not.toContain(SECRET);
+    log.mockRestore();
   });
 });
 

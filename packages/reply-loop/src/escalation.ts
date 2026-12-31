@@ -24,31 +24,36 @@ export type { EscalationRule };
 
 export const NO_ESCALATION: EscalationDecision = { escalate: false };
 
-/**
- * Phrases that mean "put me through to a person". Matched as phrases rather
- * than as bare words: "human" on its own fires on "is this a human?" and on
- * half the product questions a support bot ever sees.
- */
-const HUMAN_REQUEST_PATTERNS: readonly RegExp[] = [
-  /\b(speak|talk|chat)\s+(to|with)\s+(a\s+|an\s+)?(human|person|agent|advisor|adviser|someone|somebody|rep\b|representative)/i,
-  /\b(real|actual|live)\s+(human|person|agent)\b/i,
-  /\bhuman\s+(agent|support|being\s+please)\b/i,
-  /\b(get|put)\s+me\s+(through\s+)?to\s+(a\s+|an\s+)?(human|person|agent|manager|supervisor)/i,
-  /\b(escalate|escalation)\b/i,
-  /\b(manager|supervisor)\b/i,
-];
+const PERSON =
+  "(?:human(?:\\s+being)?|person|people|agent|advis[eo]r|rep|representative|someone|somebody|manager|supervisor|team)";
 
 /**
- * Topics where a wrong answer is expensive enough that a human should own it.
- * ADR-006 calls these refund / cancel / legal.
+ * Ways of saying "put me through to a person". Phrases rather than bare words:
+ * a match is never searched, so it can never be answered however good the
+ * content is, and "manager" alone fires on "does it work with my password
+ * manager?". English only; other languages rely on the model's `needs_human`.
  */
-const SENSITIVE_PATTERNS: readonly RegExp[] = [
-  /\b(refund|refunded|chargeback|charge\s?back|dispute\s+(the\s+)?(charge|payment))\b/i,
-  /\bcancel(l)?(ing|ed)?\s+(my|our|the)\s+(account|subscription|plan|order|contract)\b/i,
-  /\b(terminate|close)\s+(my|our)\s+account\b/i,
-  /\b(lawyer|solicitor|attorney|legal\s+action|sue|suing|litigation|court)\b/i,
-  /\b(gdpr|data\s+(deletion|erasure)|right\s+to\s+be\s+forgotten)\b/i,
-  /\b(formal\s+)?complaint\b/i,
+const HUMAN_REQUEST_PATTERNS: readonly RegExp[] = [
+  // "speak to a human", "talk with your team". Not "my team", which is a
+  // question about the product.
+  new RegExp(
+    `\\b(?:speak|talk|chat)\\s+(?:to|with)\\s+(?:(?:an?|the|your)\\s+)?(?:(?:real|actual|live)\\s+)?${PERSON}\\b`,
+    "i",
+  ),
+  // "get me your manager", "put me through to someone".
+  new RegExp(
+    `\\b(?:get|put|pass|transfer|connect)\\s+me\\s+(?:(?:through|over)\\s+)?(?:(?:to|with)\\s+)?(?:(?:an?|the|your)\\s+)?(?:(?:real|actual|live)\\s+)?${PERSON}\\b`,
+    "i",
+  ),
+  /\b(?:real|actual|live)\s+(?:human|person|agent)\b/i,
+  /\bhuman\s+(?:agent|support|being\s+please)\b/i,
+  // A statement, not "do I need a person to sign for it?".
+  /(?<!\b(?:do|does|did|if|when|should|will|would|might)\s+)\bI\s+(?:just\s+|really\s+)?(?:need|want)\s+an?\s+(?:human|person|agent|representative|rep)\b/i,
+  // "can someone call me". Not "can you call me a taxi?".
+  /\b(?:can|could)\s+(?:someone|somebody|anyone)\s+(?:please\s+)?(?:call|phone|ring|contact)\s+me\b/i,
+  // The whole message is the request: "human please".
+  /^\W*(?:an?\s+)?(?:human|person|agent|representative|operator|manager|supervisor)(?:\s+(?:please|pls|now))*\W*$/i,
+  /\b(?:escalate|escalation)\b/i,
 ];
 
 /**
@@ -57,10 +62,13 @@ const SENSITIVE_PATTERNS: readonly RegExp[] = [
  * Runs before retrieval and before any inference, so "let me talk to a human"
  * costs nothing and does not go through a model that might argue with them.
  *
- * ADR-006 lists a third rule here, strongly negative sentiment, which is not
- * implemented. It needs either a classifier call, which the same ADR forbids,
- * or a lexicon nobody has chosen. See the ADR-006 amendment: this is a known
- * gap, not an oversight.
+ * Asking for a person is the only rule. ADR-006 also lists sensitive topics
+ * (refund / cancel / legal), removed on 31 December 2026: keywords sent
+ * "What is your refund policy?" and "Do you have a tennis court?" to a person
+ * even with the answer published. Signals 1 and 2 cover those questions like any
+ * other. Its last rule, strongly negative sentiment, was never built: it needs
+ * either a classifier call, which the same ADR forbids, or a lexicon nobody has
+ * chosen.
  */
 export function checkHardRules(message: string): EscalationDecision {
   if (HUMAN_REQUEST_PATTERNS.some((pattern) => pattern.test(message))) {
@@ -69,14 +77,6 @@ export function checkHardRules(message: string): EscalationDecision {
       signal: 3,
       rule: "asked_for_human",
       reason: "The visitor asked to speak to a person.",
-    };
-  }
-  if (SENSITIVE_PATTERNS.some((pattern) => pattern.test(message))) {
-    return {
-      escalate: true,
-      signal: 3,
-      rule: "sensitive_topic",
-      reason: "The question touches refunds, cancellation or legal matters.",
     };
   }
   return NO_ESCALATION;

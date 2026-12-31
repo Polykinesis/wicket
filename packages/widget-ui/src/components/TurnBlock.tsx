@@ -175,13 +175,14 @@ export function TurnBlock({
 
       case "person_requested":
         return (
-          <GapNotice heading={personHeading(turn.why, recipient, onSubmitHandoff !== null)}>
-            {turn.why === "sensitive" ? (
-              <p>
-                Questions about refunds, cancellations or legal matters go to a person rather than
-                being answered automatically.
-              </p>
-            ) : onSubmitHandoff ? (
+          <GapNotice
+            heading={
+              onSubmitHandoff
+                ? `Passing you to ${recipient}`
+                : "You can't reach a person from here yet"
+            }
+          >
+            {onSubmitHandoff ? (
               <p>Leave your email and the question, and a person will reply.</p>
             ) : null}
             {onSubmitHandoff ? null : <CannotSend tenantName={scope.tenantName} />}
@@ -219,10 +220,3 @@ export function TurnBlock({
 }
 
 const BUTTON = "mt-3 min-h-11 w-full rounded-[10px] px-4 text-[15px] font-semibold";
-
-function personHeading(why: "asked" | "sensitive", recipient: string, canSend: boolean): string {
-  if (!canSend) {
-    return why === "asked" ? "You can't reach a person from here yet" : "This one needs a person";
-  }
-  return why === "asked" ? `Passing you to ${recipient}` : `${recipient} handles this directly`;
-}

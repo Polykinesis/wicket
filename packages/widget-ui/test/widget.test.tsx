@@ -265,7 +265,6 @@ describe("while there is no way to send to a person", () => {
     ["partial", escalated("below_confidence_threshold", text("Probably.")), false],
     ["not found", escalated("no_chunks"), true],
     ["asked for a person", escalated("asked_for_human"), true],
-    ["sensitive", escalated("sensitive_topic"), true],
   ])("promises nobody and asks for nothing: %s", (_state, view, saysSo) => {
     renderWidget({ turns: [view], onSubmitHandoff: null });
     expect(screen.queryByLabelText("Your email")).toBeNull();

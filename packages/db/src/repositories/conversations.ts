@@ -110,6 +110,11 @@ export async function setConversationStatus(
   return rows[0];
 }
 
+/**
+ * A transcript, oldest first. The role breaks ties: rows from before the turn
+ * carried its own times share one `created_at` for question and answer, and the
+ * enum is declared `user` first.
+ */
 export async function listMessages(
   db: Queryable,
   tenantId: TenantId,
@@ -119,7 +124,7 @@ export async function listMessages(
     .select()
     .from(messages)
     .where(and(eq(messages.tenantId, tenantId), eq(messages.conversationId, conversationId)))
-    .orderBy(asc(messages.createdAt));
+    .orderBy(asc(messages.createdAt), asc(messages.role));
 }
 
 export interface InsertMessage {
@@ -127,6 +132,8 @@ export interface InsertMessage {
   readonly conversationId: ConversationId;
   readonly role: MessageRole;
   readonly content: string;
+  /** When it was said. Left out, the time of the insert. */
+  readonly createdAt?: Date | undefined;
 }
 
 /**
@@ -158,11 +165,19 @@ export interface InsertQuestionLog {
   readonly topScore: number | null;
   readonly scoreKind: string | null;
   readonly chunkCount: number;
+  readonly chunkIds: readonly string[] | null;
   readonly confidence: number | null;
   readonly escalated: boolean;
   readonly signal: number | null;
   readonly rule: string | null;
   readonly modelId: string;
+  readonly inputTokens: number | null;
+  readonly outputTokens: number | null;
+  readonly firstTextMs: number | null;
+  readonly latencyMs: number | null;
+  readonly isPreview: boolean;
+  /** When it was asked. Left out, the time of the insert. */
+  readonly createdAt?: Date | undefined;
 }
 
 /**
@@ -176,7 +191,7 @@ export async function insertQuestionLog(
 ): Promise<QuestionLogRow | undefined> {
   const rows = await db
     .insert(questionLog)
-    .values({ ...input, tenantId })
+    .values({ ...input, chunkIds: input.chunkIds ? [...input.chunkIds] : null, tenantId })
     .onConflictDoNothing({ target: questionLog.id })
     .returning();
   return rows[0];

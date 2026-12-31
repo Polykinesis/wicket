@@ -33,6 +33,15 @@ describe("signal 3, hard rules", () => {
     "I want a real person",
     "please escalate this",
     "let me speak with someone",
+    "I need a human",
+    "human please",
+    "agent please",
+    "Human!",
+    "can someone call me",
+    "I want to talk with your team",
+    "Can I speak to the manager?",
+    "get me your manager",
+    "connect me with someone",
   ])("escalates when the visitor asks for a person: %s", (message) => {
     const decision = checkHardRules(message);
     expect(decision.escalate).toBe(true);
@@ -41,27 +50,36 @@ describe("signal 3, hard rules", () => {
     expect(decision.rule).toBe("asked_for_human");
   });
 
-  it.each([
-    "I want a refund",
-    "cancel my subscription",
-    "I am going to speak to my lawyer",
-    "this is a formal complaint",
-    "GDPR data deletion request",
-  ])("escalates on sensitive topics: %s", (message) => {
-    const decision = checkHardRules(message);
-    expect(decision.escalate).toBe(true);
-    if (!decision.escalate) return;
-    expect(decision.rule).toBe("sensitive_topic");
-  });
-
+  // A match here can never be answered, however good the content is, so the
+  // phrases have to leave these alone.
   it.each([
     "is this a human or a bot?",
     "how do I export my data",
     "what are your opening hours",
     "does the pro plan include SSO",
+    "Does it work with my password manager?",
+    "Who is the property manager?",
+    "Is there a manager on site?",
+    "Do I need a manager to approve leave?",
+    "Do I need a person to sign for it?",
+    "Can I chat with my team in the app?",
+    "Can you call me a taxi?",
+    "Do you have a tennis court?",
+    "Is the food court open?",
+    "Is Sue working today?",
   ])("does not fire on ordinary questions that merely contain the words: %s", (message) => {
-    // The phrase matching exists precisely so "is this a human" does not
-    // escalate every curious visitor straight to an agent.
+    expect(checkHardRules(message).escalate).toBe(false);
+  });
+
+  // No topic is off limits by keyword. If the content covers it, it is
+  // answered; if not, signals 1 and 2 hand it off like anything else.
+  it.each([
+    "What is your refund policy?",
+    "I want a refund",
+    "How do I cancel my booking?",
+    "Are you GDPR compliant?",
+    "How do I make a complaint?",
+  ])("leaves the topic to the content: %s", (message) => {
     expect(checkHardRules(message).escalate).toBe(false);
   });
 });

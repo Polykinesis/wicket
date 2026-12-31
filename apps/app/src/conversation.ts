@@ -1,5 +1,5 @@
 import { env, tracing } from "cloudflare:workers";
-import { findEscalationThresholds } from "@cf-chat/db";
+import { findReplySettings, type ReplySettings } from "@cf-chat/db";
 import {
   type EscalationDecision,
   type GeneratorMessage,
@@ -11,7 +11,6 @@ import { AISearchRetriever, type RetrievedChunk } from "@cf-chat/retrieval";
 import {
   CONVERSATION_HISTORY,
   type ConversationId,
-  DEFAULT_ESCALATION_THRESHOLDS,
   type EscalationThresholds,
   newVisitorId,
   parseConversationAgentName,
@@ -25,8 +24,10 @@ import { type Connection, type ConnectionContext, getCurrentAgent } from "agents
 import { createUIMessageStream, createUIMessageStreamResponse, type UIMessage } from "ai";
 import { createWorkersAI } from "workers-ai-provider";
 import { USAGE_CLIENT_HEADER, USAGE_SESSION_HEADER, VISITOR_ID_HEADER } from "./agent-auth.ts";
+import { sendAnalytics } from "./analytics.ts";
 import { withDb } from "./api/db.ts";
-import { readVisitorPage } from "./page-context.ts";
+import { readPageTitle } from "./page-context.ts";
+import { resolveReplySettings } from "./reply-settings.ts";
 import { boundMessages, boundRetriever } from "./reply-window.ts";
 import {
   liveUsageGate,
@@ -122,6 +123,9 @@ export class Conversation extends AIChatAgent<Cloudflare.Env, ConversationState>
   }
 
   override async onChatMessage(_onFinish: unknown): Promise<Response> {
+    // One id for the turn, minted before anything can fail, so its rows in the
+    // log can be told apart from the same question asked again.
+    const turn: TurnClock = { id: crypto.randomUUID(), askedAt: Date.now(), firstTextAt: null };
     // The tenant comes from the Durable Object's name, which was chosen by the
     // Worker that authenticated the request. Taking it from the message body
     // would mean taking it from the socket.
@@ -165,16 +169,17 @@ export class Conversation extends AIChatAgent<Cloudflare.Env, ConversationState>
 
     // Everything past this line can cost money: the search, the query rewrite
     // inside it, and the answer.
-    const reserved = await usage.reply(currentCaller());
+    const caller = currentCaller();
+    const reserved = await usage.reply(caller);
     if (!reserved.ok) {
       return plainReply(reserved.error.message);
     }
 
-    const thresholds = await this.#thresholds(tenantId);
-    const generator = this.#generator(replies);
+    const { thresholds, tenantName } = await this.#settings(tenantId);
+    const generator = this.#generator(replies, tenantName);
     const retriever = boundRetriever(new AISearchRetriever(env.AI_SEARCH), replies.maxSourceChars);
     const visitorId = this.#visitorId();
-    const page = readVisitorPage(this.messages.at(-1));
+    const pageTitle = readPageTitle(this.messages.at(-1));
 
     const stream = createUIMessageStream({
       execute: async ({ writer }) => {
@@ -184,12 +189,8 @@ export class Conversation extends AIChatAgent<Cloudflare.Env, ConversationState>
 
         await tracing.enterSpan("reply_loop.turn", async (span) => {
           span.setAttribute("tenant.id", tenantId);
+          span.setAttribute("turn.id", turn.id);
           span.setAttribute("model.id", generator.modelId);
-          if (page) {
-            // Path only. The host is the tenant's own site and the query never
-            // arrives, so this is the one piece of page context worth a trace.
-            span.setAttribute("visitor.page_path", page.path);
-          }
 
           for await (const event of runTurn({
             tenantId,
@@ -197,7 +198,7 @@ export class Conversation extends AIChatAgent<Cloudflare.Env, ConversationState>
             retriever,
             generator,
             thresholds,
-            context: page ? { pageTitle: page.title } : undefined,
+            context: pageTitle ? { pageTitle } : undefined,
           })) {
             switch (event.type) {
               case "sources":
@@ -214,6 +215,7 @@ export class Conversation extends AIChatAgent<Cloudflare.Env, ConversationState>
                 if (!started) {
                   writer.write({ type: "text-start", id: textId });
                   started = true;
+                  turn.firstTextAt = Date.now();
                 }
                 writer.write({ type: "text-delta", id: textId, delta: event.text });
                 break;
@@ -245,7 +247,11 @@ export class Conversation extends AIChatAgent<Cloudflare.Env, ConversationState>
         if (summary) {
           // Fire and forget onto the analytics queue: a Neon blip must not fail
           // a reply the visitor has already read. See architecture.md's hot path.
-          await this.#record(tenantId, conversationId, visitorId, summary);
+          await this.#record(tenantId, conversationId, visitorId, summary, {
+            ...turn,
+            answeredAt: Date.now(),
+            isPreview: isStaff(caller),
+          });
         }
       },
     });
@@ -253,24 +259,13 @@ export class Conversation extends AIChatAgent<Cloudflare.Env, ConversationState>
     return createUIMessageStreamResponse({ stream });
   }
 
-  /**
-   * Read once per conversation and cached in persisted state. Falls back to the
-   * defaults rather than failing the turn: an unreachable database is not a
-   * reason to refuse to answer from a knowledge base that is reachable.
-   */
-  async #thresholds(tenantId: TenantId): Promise<EscalationThresholds> {
-    const cached = this.state?.thresholds;
-    if (cached) {
-      return cached;
-    }
-    try {
-      const thresholds = await withDb((db) => findEscalationThresholds(db, tenantId));
-      this.setState({ ...this.state, thresholds });
-      return thresholds;
-    } catch (cause) {
-      console.error("Could not read escalation thresholds, using defaults", cause);
-      return DEFAULT_ESCALATION_THRESHOLDS;
-    }
+  /** Read once per conversation and cached in persisted state. */
+  #settings(tenantId: TenantId): Promise<ReplySettings> {
+    return resolveReplySettings(
+      { thresholds: this.state?.thresholds ?? null, tenantName: this.state?.tenantName ?? null },
+      () => withDb((db) => findReplySettings(db, tenantId)),
+      ({ thresholds, tenantName }) => this.setState({ ...this.state, thresholds, tenantName }),
+    );
   }
 
   /**
@@ -316,7 +311,7 @@ export class Conversation extends AIChatAgent<Cloudflare.Env, ConversationState>
    * `wrangler.jsonc`, so a missing one is a deploy-time mistake rather than a
    * silent fallback to something nobody chose.
    */
-  #generator(limits: UsageLimits["replies"]): WorkersAIGenerator {
+  #generator(limits: UsageLimits["replies"], tenantName: string | null): WorkersAIGenerator {
     const workersai = createWorkersAI({
       binding: env.AI,
       gateway: { id: env.AI_GATEWAY_ID },
@@ -324,7 +319,7 @@ export class Conversation extends AIChatAgent<Cloudflare.Env, ConversationState>
     const modelId = env.REPLY_MODEL_ID;
     return new WorkersAIGenerator(workersai(modelId), modelId, {
       maxOutputTokens: limits.maxOutputTokens,
-      ...(this.state?.tenantName ? { tenantName: this.state.tenantName } : {}),
+      tenantName,
     });
   }
 
@@ -333,10 +328,17 @@ export class Conversation extends AIChatAgent<Cloudflare.Env, ConversationState>
     conversationId: ConversationId,
     visitorId: VisitorId,
     summary: TurnSummary,
+    turn: FinishedTurn,
   ): Promise<void> {
     try {
-      await env.ANALYTICS.send({
+      await sendAnalytics({
         kind: "turn",
+        turnId: turn.id,
+        askedAt: new Date(turn.askedAt).toISOString(),
+        answeredAt: new Date(turn.answeredAt).toISOString(),
+        firstTextMs: turn.firstTextAt === null ? null : turn.firstTextAt - turn.askedAt,
+        latencyMs: turn.answeredAt - turn.askedAt,
+        isPreview: turn.isPreview,
         tenantId,
         conversationId,
         visitorId,
@@ -345,6 +347,9 @@ export class Conversation extends AIChatAgent<Cloudflare.Env, ConversationState>
         topScore: summary.topScore,
         scoreKind: summary.scoreKind,
         chunkCount: summary.chunkCount,
+        chunkIds: [...summary.chunkIds],
+        inputTokens: summary.usage?.inputTokens ?? null,
+        outputTokens: summary.usage?.outputTokens ?? null,
         confidence: summary.confidence,
         escalated: summary.decision.escalate,
         signal: summary.decision.escalate ? summary.decision.signal : null,
@@ -355,9 +360,27 @@ export class Conversation extends AIChatAgent<Cloudflare.Env, ConversationState>
       // The reply already reached the visitor. Losing the analytics row is bad,
       // but failing the turn after the fact would be worse and is not possible
       // anyway at this point in the stream.
-      console.error("Could not enqueue turn analytics", { conversationId, cause });
+      console.error("Could not enqueue turn analytics", { conversationId, turnId: turn.id, cause });
     }
   }
+}
+
+/** When a turn's moments happened, in epoch milliseconds. */
+interface TurnClock {
+  readonly id: string;
+  readonly askedAt: number;
+  firstTextAt: number | null;
+}
+
+interface FinishedTurn extends Readonly<TurnClock> {
+  readonly answeredAt: number;
+  /** The owner trying their own chat, which must not count as a visitor. */
+  readonly isPreview: boolean;
+}
+
+/** `withPrincipal` names a signed-in dashboard user `user:` and a visitor `visitor:`. */
+function isStaff(caller: ReplyCaller): boolean {
+  return caller.sessionKey.startsWith("user:");
 }
 
 /**

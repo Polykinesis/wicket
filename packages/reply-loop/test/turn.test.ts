@@ -64,6 +64,7 @@ describe("runTurn", () => {
         retriever: new FixtureRetriever(knowledge),
         generator: new FixtureGenerator("fixture/echo", {
           report: { confidence: 0.92, needsHuman: false, reason: null },
+          usage: { inputTokens: 4100, outputTokens: 180 },
         }),
         thresholds,
       }),
@@ -74,6 +75,8 @@ describe("runTurn", () => {
     expect(summary?.decision.escalate).toBe(false);
     expect(summary?.confidence).toBe(0.92);
     expect(summary?.chunkCount).toBe(1);
+    expect(summary?.chunkIds).toEqual(["refunds"]);
+    expect(summary?.usage).toEqual({ inputTokens: 4100, outputTokens: 180 });
   });
 
   it("hands the visitor's page context to the generator untouched", async () => {
@@ -239,6 +242,8 @@ describe("runTurn", () => {
 
     expect(summary?.decision.escalate).toBe(true);
     expect(summary?.confidence).toBeNull();
+    // Unknown, not free.
+    expect(summary?.usage).toBeNull();
   });
 
   it.each([

@@ -40,6 +40,12 @@ export interface SelfReport {
   readonly reason: string | null;
 }
 
+/** What a generation cost. Null for a count the provider did not report. */
+export interface TokenUsage {
+  readonly inputTokens: number | null;
+  readonly outputTokens: number | null;
+}
+
 /**
  * One event from a generation.
  *
@@ -50,6 +56,7 @@ export interface SelfReport {
 export type GenerationChunk =
   | { readonly type: "text-delta"; readonly text: string }
   | { readonly type: "self-report"; readonly report: SelfReport }
+  | { readonly type: "usage"; readonly usage: TokenUsage }
   | { readonly type: "error"; readonly error: GenerationError };
 
 export type GenerationError =

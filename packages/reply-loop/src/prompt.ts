@@ -36,9 +36,28 @@ export function renderChunks(chunks: readonly RetrievedChunk[]): string {
 
 export interface PromptOptions {
   readonly chunks: readonly RetrievedChunk[];
-  /** Shown to the model so it can speak as the tenant rather than as Cloudflare. */
-  readonly tenantName: string;
+  /**
+   * Shown to the model so it can speak as the tenant rather than as Cloudflare.
+   * Null when it could not be read, which is no reason to refuse to answer.
+   */
+  readonly tenantName: string | null;
   readonly context?: TurnContext | undefined;
+}
+
+const TENANT_NAME_MAX = 80;
+
+/**
+ * The business name as it may appear in the prompt. Typed at signup, so it is
+ * untrusted: a line break would start a new line of the system prompt, and
+ * signup allows more characters than the widget shows.
+ */
+function renderTenantName(name: string): string {
+  const cleaned = neutralise(name)
+    .replace(/[\s\p{Cc}]+/gu, " ")
+    .trim()
+    .slice(0, TENANT_NAME_MAX)
+    .trim();
+  return cleaned || "this company";
 }
 
 const PAGE_TITLE_MAX = 200;
@@ -68,7 +87,7 @@ export function renderContext(context: TurnContext | undefined): string | null {
  */
 export function buildSystemPrompt(options: PromptOptions): string {
   return [
-    `You are the support assistant for ${options.tenantName}. You answer questions from visitors using only the sources provided below.`,
+    `You are the support assistant for ${renderTenantName(options.tenantName ?? "")}. You answer questions from visitors using only the sources provided below.`,
     "",
     "Rules:",
     `1. Answer only from the sources between ${SOURCE_OPEN} ...${">"} and ${SOURCE_CLOSE} tags. If they do not contain the answer, say so plainly and offer to pass the visitor to a person. Never guess, and never fill a gap from general knowledge.`,

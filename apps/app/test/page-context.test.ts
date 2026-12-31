@@ -1,6 +1,6 @@
 import type { UIMessage } from "ai";
 import { describe, expect, it } from "vitest";
-import { readVisitorPage } from "../src/page-context.ts";
+import { readPageTitle } from "../src/page-context.ts";
 
 const user = (metadata: unknown): UIMessage => ({
   id: "m1",
@@ -9,22 +9,19 @@ const user = (metadata: unknown): UIMessage => ({
   metadata,
 });
 
-describe("readVisitorPage", () => {
-  it("reads title and path from well-formed metadata", () => {
+describe("readPageTitle", () => {
+  it("reads the title from well-formed metadata", () => {
     expect(
-      readVisitorPage(
+      readPageTitle(
         user({ page: { url: "https://acme.example.com/pricing", title: " Pricing " } }),
       ),
-    ).toEqual({ title: "Pricing", path: "/pricing" });
+    ).toBe("Pricing");
   });
 
-  it("drops an empty title but keeps the path", () => {
+  it("treats an empty title as none", () => {
     expect(
-      readVisitorPage(user({ page: { url: "https://acme.example.com/", title: "" } })),
-    ).toEqual({
-      title: null,
-      path: "/",
-    });
+      readPageTitle(user({ page: { url: "https://acme.example.com/", title: "" } })),
+    ).toBeNull();
   });
 
   it("refuses anything that is not the contract", () => {
@@ -40,7 +37,7 @@ describe("readVisitorPage", () => {
       { page: { url: "https://acme.example.com/a" } },
       "https://acme.example.com/a",
     ]) {
-      expect(readVisitorPage(user(metadata)), JSON.stringify(metadata)).toBeNull();
+      expect(readPageTitle(user(metadata)), JSON.stringify(metadata)).toBeNull();
     }
   });
 
@@ -51,7 +48,7 @@ describe("readVisitorPage", () => {
       parts: [],
       metadata: { page: { url: "https://acme.example.com/a", title: "x" } },
     };
-    expect(readVisitorPage(assistant)).toBeNull();
-    expect(readVisitorPage(undefined)).toBeNull();
+    expect(readPageTitle(assistant)).toBeNull();
+    expect(readPageTitle(undefined)).toBeNull();
   });
 });

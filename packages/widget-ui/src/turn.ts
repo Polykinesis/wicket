@@ -51,8 +51,6 @@ export type TurnView =
   | {
       readonly kind: "person_requested";
       readonly question: string;
-      /** `sensitive` is refunds, cancellations, legal: signal 3's keyword rules. */
-      readonly why: "asked" | "sensitive";
     }
   | { readonly kind: "unavailable"; readonly question: string }
   | { readonly kind: "failed"; readonly question: string };
@@ -89,7 +87,7 @@ export function deriveTurn(
   const { cited, searched } = splitCitations(read.citations);
 
   if (read.escalation?.escalated === true) {
-    return fromEscalation(question, read, read.escalation.rule, cited, searched);
+    return fromEscalation(question, read, read.escalation, cited, searched);
   }
 
   if (read.modelText.length === 0) {
@@ -131,11 +129,12 @@ export function deriveTurn(
 function fromEscalation(
   question: string,
   read: ReadReply,
-  rule: EscalationRule,
+  { rule, signal }: Escalated,
   cited: readonly Citation[],
   searched: readonly Citation[],
 ): TurnView {
-  switch (rule) {
+  const known = rule ?? ruleForSignal(signal);
+  switch (known) {
     case "no_chunks":
     case "below_retrieval_threshold":
       // Everything retrieved was below the bar, so none of it was cited.
@@ -143,9 +142,7 @@ function fromEscalation(
     case "retrieval_failed":
       return { kind: "unavailable", question };
     case "asked_for_human":
-      return { kind: "person_requested", question, why: "asked" };
-    case "sensitive_topic":
-      return { kind: "person_requested", question, why: "sensitive" };
+      return { kind: "person_requested", question };
     case "no_self_report":
     case "model_requested_human":
     case "below_confidence_threshold":
@@ -157,11 +154,26 @@ function fromEscalation(
         ? { kind: "partial", question, text: read.modelText, cited, searched, uncovered: null }
         : { kind: "unavailable", question };
     default: {
-      const exhaustive: never = rule;
+      // Known rules only: adding one fails the build here until it has a view.
+      const exhaustive: never = known;
       throw new Error(`Unhandled escalation rule ${String(exhaustive)}`);
     }
   }
 }
+
+/** Stands in for a rule newer than this bundle: the signal's most general one. */
+function ruleForSignal(signal: Escalated["signal"]): EscalationRule {
+  switch (signal) {
+    case 1:
+      return "no_chunks";
+    case 2:
+      return "no_self_report";
+    case 3:
+      return "asked_for_human";
+  }
+}
+
+type Escalated = Extract<EscalationData, { escalated: true }>;
 
 interface ReadReply {
   readonly citations: readonly Citation[];

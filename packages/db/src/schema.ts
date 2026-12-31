@@ -169,6 +169,8 @@ export const questionLog = pgTable(
      */
     scoreKind: text("score_kind"),
     chunkCount: integer("chunk_count").notNull().default(0),
+    /** What was retrieved, best first. Null on rows older than migration 0009. */
+    chunkIds: text("chunk_ids").array(),
     /** Null when the model never reported, which is itself an escalation. */
     confidence: real("confidence"),
     escalated: boolean("escalated").notNull(),
@@ -177,6 +179,14 @@ export const questionLog = pgTable(
     /** The named sub-rule, so traces and rows agree on why. */
     rule: text("rule"),
     modelId: text("model_id").notNull(),
+    /** Null when no model ran, or it did not say. Never zero for "unknown". */
+    inputTokens: integer("input_tokens"),
+    outputTokens: integer("output_tokens"),
+    /** From the question arriving to the first words, and to the end of the turn. */
+    firstTextMs: integer("first_text_ms"),
+    latencyMs: integer("latency_ms"),
+    /** The owner trying their own chat in the dashboard, not a visitor. */
+    isPreview: boolean("is_preview").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [index("question_log_tenant_created_idx").on(table.tenantId, table.createdAt.desc())],

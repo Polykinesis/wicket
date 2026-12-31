@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import type { InsertMessage } from "@cf-chat/db";
+import type { InsertMessage, InsertQuestionLog } from "@cf-chat/db";
 import {
   insertMessages,
   insertQuestionLog,
@@ -40,6 +40,17 @@ const turnMessage = z.object({
   signal: z.union([z.literal(1), z.literal(2), z.literal(3)]).nullable(),
   rule: z.string().nullable(),
   modelId: z.string(),
+  // Optional because messages queued by the version before them may still be
+  // waiting when this one deploys. See `turnRows` for what each falls back to.
+  turnId: z.uuid().optional(),
+  askedAt: z.iso.datetime().optional(),
+  answeredAt: z.iso.datetime().optional(),
+  chunkIds: z.array(z.string()).optional(),
+  inputTokens: z.number().int().nonnegative().nullish(),
+  outputTokens: z.number().int().nonnegative().nullish(),
+  firstTextMs: z.number().int().nonnegative().nullish(),
+  latencyMs: z.number().int().nonnegative().nullish(),
+  isPreview: z.boolean().optional(),
 });
 
 const analyticsMessage = z.discriminatedUnion("kind", [turnMessage]);
@@ -83,8 +94,8 @@ export async function analyticsOne(raw: unknown, deps: AnalyticsDeps): Promise<b
         // A database blip is worth retrying: unlike the reply itself, nobody is
         // waiting on this write.
         console.error("Could not record turn analytics, retrying", {
-          conversationId: message.conversationId,
-          cause,
+          ...turnRef(message),
+          cause: databaseFailure(cause),
         });
         return false;
       }
@@ -102,8 +113,8 @@ export async function analyticsOne(raw: unknown, deps: AnalyticsDeps): Promise<b
  * `app.tenant_id` for every insert, and because a question-log row referencing
  * a conversation that failed to insert would violate the foreign key anyway.
  *
- * Every write is idempotent on its id: queues are at-least-once, and a
- * redelivery must not double the transcript or the log.
+ * Every write is idempotent on its id (see `turnRows`): queues are
+ * at-least-once, and a redelivery must not double the transcript or the log.
  */
 export function liveAnalyticsDeps(): AnalyticsDeps {
   return {
@@ -112,40 +123,9 @@ export function liveAnalyticsDeps(): AnalyticsDeps {
         withTenant(db, tenantId, async (tx) => {
           await upsertConversation(tx, tenantId, { id: conversationId, visitorId });
 
-          const archived: InsertMessage[] = [
-            {
-              // Deterministic ids: the same turn redelivered produces the same
-              // two rows, which is what makes `onConflictDoNothing` a real
-              // guard rather than a decoration.
-              id: turnMessageId(conversationId, turn, "user"),
-              conversationId,
-              role: "user",
-              content: turn.question,
-            },
-          ];
-          if (turn.answer.length > 0) {
-            archived.push({
-              id: turnMessageId(conversationId, turn, "assistant"),
-              conversationId,
-              role: "assistant",
-              content: turn.answer,
-            });
-          }
-          await insertMessages(tx, tenantId, archived);
-
-          await insertQuestionLog(tx, tenantId, {
-            id: turnMessageId(conversationId, turn, "log"),
-            conversationId,
-            question: turn.question,
-            topScore: turn.topScore,
-            scoreKind: turn.scoreKind,
-            chunkCount: turn.chunkCount,
-            confidence: turn.confidence,
-            escalated: turn.escalated,
-            signal: turn.signal,
-            rule: turn.rule,
-            modelId: turn.modelId,
-          });
+          const rows = turnRows(conversationId, turn);
+          await insertMessages(tx, tenantId, rows.messages);
+          await insertQuestionLog(tx, tenantId, rows.log);
 
           if (turn.escalated) {
             // `escalatedAt` is only set the first time, in the repository, so a
@@ -159,16 +139,98 @@ export function liveAnalyticsDeps(): AnalyticsDeps {
 }
 
 /**
- * A stable uuid for a turn's rows, derived from the conversation and the
- * question rather than generated fresh, so a redelivered message collides with
- * itself instead of appending a duplicate.
+ * The rows one turn becomes.
+ *
+ * The ids come from the turn's own id, so a redelivered message collides with
+ * itself while a visitor who asks the same thing twice gets two rows. Being
+ * stuck and asking again is the case the log most needs to show.
  */
-function turnMessageId(
+export function turnRows(
   conversationId: ConversationId,
   turn: TurnMessage,
-  part: "user" | "assistant" | "log",
-): string {
-  return uuidFromString(`${conversationId}:${part}:${turn.question}:${turn.modelId}`);
+): { readonly messages: InsertMessage[]; readonly log: InsertQuestionLog } {
+  // Without a turn id (an older message), the question and model are all there
+  // is to tell turns apart, and a repeated question is lost.
+  const rowId = (part: "user" | "assistant" | "log"): string =>
+    uuidFromString(
+      turn.turnId
+        ? `${turn.turnId}:${part}`
+        : `${conversationId}:${part}:${turn.question}:${turn.modelId}`,
+    );
+  const askedAt = turn.askedAt ? new Date(turn.askedAt) : undefined;
+  const answeredAt = turn.answeredAt ? new Date(turn.answeredAt) : undefined;
+
+  const messages: InsertMessage[] = [
+    {
+      id: rowId("user"),
+      conversationId,
+      role: "user",
+      content: turn.question,
+      createdAt: askedAt,
+    },
+  ];
+  if (turn.answer.length > 0) {
+    messages.push({
+      id: rowId("assistant"),
+      conversationId,
+      role: "assistant",
+      content: turn.answer,
+      createdAt: answeredAt,
+    });
+  }
+
+  return {
+    messages,
+    log: {
+      // The turn id itself, so a row can be matched to its trace and its queue
+      // message without recomputing anything.
+      id: turn.turnId ?? rowId("log"),
+      conversationId,
+      question: turn.question,
+      topScore: turn.topScore,
+      scoreKind: turn.scoreKind,
+      chunkCount: turn.chunkCount,
+      chunkIds: turn.chunkIds ?? null,
+      confidence: turn.confidence,
+      escalated: turn.escalated,
+      signal: turn.signal,
+      rule: turn.rule,
+      modelId: turn.modelId,
+      inputTokens: turn.inputTokens ?? null,
+      outputTokens: turn.outputTokens ?? null,
+      firstTextMs: turn.firstTextMs ?? null,
+      latencyMs: turn.latencyMs ?? null,
+      isPreview: turn.isPreview ?? false,
+      createdAt: askedAt,
+    },
+  };
+}
+
+const turnRefSchema = z
+  .object({ tenantId: z.uuid(), conversationId: z.uuid(), turnId: z.uuid() })
+  .partial();
+
+/** Which turn a message is about, for a log line. Ids only, never what was said. */
+function turnRef(message: unknown): z.infer<typeof turnRefSchema> {
+  const parsed = turnRefSchema.safeParse(message);
+  return parsed.success ? parsed.data : {};
+}
+
+/**
+ * Why a query failed, without what was in it. Drizzle puts every parameter in
+ * its error message, and here the parameters are the visitor's words, so only
+ * the driver's own code and message are kept.
+ */
+function databaseFailure(cause: unknown): { code: string | null; message: string } {
+  let current = cause;
+  while (current instanceof Error && current.cause instanceof Error) {
+    current = current.cause;
+  }
+  if (!(current instanceof Error) || "params" in current) {
+    return { code: null, message: "Query failed" };
+  }
+  const code = "code" in current && typeof current.code === "string" ? current.code : null;
+  return { code, message: current.message };
 }
 
 /**
@@ -234,7 +296,7 @@ export async function analyticsBatch(
  */
 export async function analyticsDeadLetterBatch(batch: MessageBatch<unknown>): Promise<void> {
   for (const message of batch.messages) {
-    console.error("Analytics message dead-lettered and lost", message.body);
+    console.error("Analytics message dead-lettered and lost", turnRef(message.body));
     message.ack();
   }
 }

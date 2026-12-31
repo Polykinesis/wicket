@@ -40,20 +40,25 @@ export async function insertTenant(db: Queryable, input: InsertTenant): Promise<
   return row;
 }
 
+/** What the reply loop needs to know about a tenant before it can answer. */
+export interface ReplySettings {
+  readonly thresholds: EscalationThresholds;
+  /** Null only when the tenant row is missing. */
+  readonly tenantName: string | null;
+}
+
 /**
- * The tenant's escalation thresholds, with the defaults filled in.
+ * The tenant's name and escalation thresholds, with the defaults filled in.
  *
- * Null columns mean "never tuned", so the default from `@cf-chat/shared`
+ * Null threshold columns mean "never tuned", so the default from `@cf-chat/shared`
  * applies and stays changeable in one place rather than being copied into every
  * tenant row at signup. Read once per conversation by the agent and cached in
  * its state, not read per turn.
  */
-export async function findEscalationThresholds(
-  db: Queryable,
-  tenantId: TenantId,
-): Promise<EscalationThresholds> {
+export async function findReplySettings(db: Queryable, tenantId: TenantId): Promise<ReplySettings> {
   const rows = await db
     .select({
+      name: tenants.name,
       retrieval: tenants.retrievalThreshold,
       confidence: tenants.confidenceThreshold,
     })
@@ -63,7 +68,10 @@ export async function findEscalationThresholds(
 
   const row = rows[0];
   return {
-    retrieval: row?.retrieval ?? DEFAULT_ESCALATION_THRESHOLDS.retrieval,
-    confidence: row?.confidence ?? DEFAULT_ESCALATION_THRESHOLDS.confidence,
+    thresholds: {
+      retrieval: row?.retrieval ?? DEFAULT_ESCALATION_THRESHOLDS.retrieval,
+      confidence: row?.confidence ?? DEFAULT_ESCALATION_THRESHOLDS.confidence,
+    },
+    tenantName: row?.name ?? null,
   };
 }

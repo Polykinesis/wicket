@@ -130,12 +130,12 @@ describe("deriveTurn: escalations", () => {
     expectKind(deriveTurn(Q, reply, "ready"), "unavailable");
   });
 
-  it.each([
-    ["asked_for_human", "asked"],
-    ["sensitive_topic", "sensitive"],
-  ] as const)("%s is person_requested (%s)", (rule, why) => {
-    const reply = assistant(escalation({ escalated: true, signal: 3, rule, reason: "x" }), canned);
-    expect(expectKind(deriveTurn(Q, reply, "ready"), "person_requested").why).toBe(why);
+  it("asked_for_human is person_requested", () => {
+    const reply = assistant(
+      escalation({ escalated: true, signal: 3, rule: "asked_for_human", reason: "x" }),
+      canned,
+    );
+    expectKind(deriveTurn(Q, reply, "ready"), "person_requested");
   });
 
   it.each(["below_confidence_threshold", "model_requested_human", "no_self_report"] as const)(
@@ -175,14 +175,34 @@ describe("deriveTurn: escalations", () => {
     expect(turn.uncovered).toBe("Whether Slack keeps running while paused.");
   });
 
-  it("an unknown rule is ignored rather than trusted", () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const reply = assistant(
-      text("Yes"),
-      escalation({ escalated: true, signal: 2, rule: "made_up", reason: "x" }),
-    );
-    expectKind(deriveTurn(Q, reply, "ready"), "answered");
-    warn.mockRestore();
+  // An open tab keeps its bundle until it reloads, so an old widget will meet
+  // rules it was built without. The signal says enough to pick a view.
+  describe("a rule this widget does not know", () => {
+    const unknown = (signal: number) =>
+      escalation({ escalated: true, signal, rule: "made_up", reason: "x" });
+
+    it.each([
+      [1, "not_found"],
+      [2, "unavailable"],
+      [3, "person_requested"],
+    ] as const)("from signal %i is %s, never the canned text as an answer", (signal, kind) => {
+      const turn = deriveTurn(Q, assistant(unknown(signal), canned), "ready");
+      expectKind(turn, kind);
+      expect(JSON.stringify(turn)).not.toContain("Let me pass you");
+    });
+
+    it("from signal 2 after the model spoke keeps the text as partial", () => {
+      const turn = deriveTurn(Q, assistant(text("Probably yes."), unknown(2)), "ready");
+      expect(expectKind(turn, "partial").text).toBe("Probably yes.");
+    });
+
+    it("still reads a rule that has since been removed from a stored conversation", () => {
+      const reply = assistant(
+        escalation({ escalated: true, signal: 3, rule: "sensitive_topic", reason: "x" }),
+        canned,
+      );
+      expectKind(deriveTurn(Q, reply, "ready"), "person_requested");
+    });
   });
 });
 

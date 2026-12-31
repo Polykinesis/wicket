@@ -5,6 +5,7 @@ import type {
   GenerationInput,
   Generator,
   SelfReport,
+  TokenUsage,
 } from "./types.ts";
 
 export interface FixtureGeneratorOptions {
@@ -17,6 +18,8 @@ export interface FixtureGeneratorOptions {
   readonly failure?: GenerationError | null;
   /** Fails partway through, after some text has already reached the visitor. */
   readonly midStreamFailure?: GenerationError | null;
+  /** Token counts to report. Left out, none are, like a provider that sends none. */
+  readonly usage?: TokenUsage | null;
 }
 
 /**
@@ -63,6 +66,7 @@ export class FixtureGenerator implements Generator {
       : { confidence: 0, needsHuman: true, reason: "No sources matched." };
     const report = this.#options.report === undefined ? fallbackReport : this.#options.report;
     const midStreamFailure = this.#options.midStreamFailure ?? null;
+    const usage = this.#options.usage ?? null;
 
     return ok(
       (async function* () {
@@ -76,6 +80,9 @@ export class FixtureGenerator implements Generator {
         }
         if (report) {
           yield { type: "self-report", report } as const;
+        }
+        if (usage) {
+          yield { type: "usage", usage } as const;
         }
       })(),
     );
