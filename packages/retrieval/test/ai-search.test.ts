@@ -541,8 +541,10 @@ describe("AISearchRetriever", () => {
     expect(fake.calls[0]?.params).toEqual({
       messages: window,
       ai_search_options: {
-        retrieval: { retrieval_type: "hybrid", max_num_results: 3 },
-        reranking: { enabled: true },
+        // The zeros turn off AI Search's own 0.4 cutoffs, so weak chunks reach
+        // signal 1 with a score.
+        retrieval: { retrieval_type: "hybrid", max_num_results: 3, match_threshold: 0 },
+        reranking: { enabled: true, match_threshold: 0 },
         query_rewrite: { enabled: true },
       },
     });

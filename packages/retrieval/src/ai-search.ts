@@ -75,7 +75,7 @@ export interface AiSearchSearchable {
         max_num_results?: number;
         match_threshold?: number;
       };
-      reranking?: { enabled?: boolean; model?: string };
+      reranking?: { enabled?: boolean; model?: string; match_threshold?: number };
       query_rewrite?: { enabled?: boolean };
     };
   }): Promise<unknown>;
@@ -477,6 +477,15 @@ function toRetrievedChunk(chunk: SearchChunk): RetrievedChunk {
 }
 
 /**
+ * Turns off AI Search's own score filters, on vector similarity and on the
+ * reranker score. Each defaults to 0.4 when omitted, which is above the default
+ * retrieval threshold: weak chunks would be dropped before signal 1 saw them,
+ * so a tenant's threshold below 0.4 would do nothing and a near miss would be
+ * logged with no score, the same as having no content at all.
+ */
+const NO_CUTOFF = 0;
+
+/**
  * The read half of the retrieval seam (ADR-002), sibling to `AISearchIndexer`.
  *
  * Reads through `get` rather than create-or-get: an instance is created by the
@@ -515,11 +524,13 @@ export class AISearchRetriever implements Retriever {
           retrieval: {
             retrieval_type: "hybrid",
             max_num_results: options?.limit ?? DEFAULT_SEARCH_LIMIT,
+            match_threshold: NO_CUTOFF,
           },
           // Enabled per request as well as at instance creation. Both default
           // off, and the reranker score is the only number signal 1 may gate on.
           reranking: {
             enabled: true,
+            match_threshold: NO_CUTOFF,
             ...(this.#rerankingModel ? { model: this.#rerankingModel } : {}),
           },
           query_rewrite: { enabled: true },
