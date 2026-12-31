@@ -1,6 +1,5 @@
 import { type TenantId, unsafeTenantId } from "@cf-chat/shared/ids";
 import { conversationAgentName } from "@cf-chat/shared/reply";
-import { err } from "@cf-chat/shared/result";
 import type { WidgetScope } from "@cf-chat/shared/widget";
 import type { UIMessage } from "ai";
 import { type ReactElement, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -9,7 +8,6 @@ import type { PreparingView } from "../components/Preparing.tsx";
 import { brandInk } from "../embed/brand.ts";
 import { adoptStyles } from "../embed/styles.ts";
 import { useNow } from "../embed/useNow.ts";
-import type { SubmitHandoff } from "../handoff.ts";
 import { Widget } from "../Widget.tsx";
 import { previewConversationId } from "./conversation.ts";
 import { type PreviewChat, readHistory, usePreviewChat } from "./usePreviewChat.ts";
@@ -24,9 +22,6 @@ export interface ChatPreviewProps {
   /** Why nothing can be asked yet, or null once something can answer. */
   readonly hold: string | null;
 }
-
-/** Same answer as the embed's client: the handoff route does not exist yet. */
-const submitHandoff: SubmitHandoff = async () => err({ kind: "unavailable" });
 
 const ignoreClose = (): void => {};
 
@@ -98,7 +93,8 @@ export function ChatPreview({
               open={true}
               onOpenChange={ignoreClose}
               onAsk={chat.ask}
-              onSubmitHandoff={submitHandoff}
+              // As in the embed's client: the handoff route does not exist yet.
+              onSubmitHandoff={null}
               connection={chat.connection}
               placement="inline"
               preparing={preparing}

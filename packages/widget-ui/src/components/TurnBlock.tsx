@@ -4,7 +4,7 @@ import { handoffRecipient, type WidgetScope } from "../scope.ts";
 import type { TurnView } from "../turn.ts";
 import { AnswerCard } from "./AnswerCard.tsx";
 import { HandoffForm } from "./HandoffForm.tsx";
-import { GapNotice, HandoffSent, LoopLine, Question, Searching } from "./states.tsx";
+import { CannotSend, GapNotice, HandoffSent, LoopLine, Question, Searching } from "./states.tsx";
 
 /**
  * What the visitor has done with this turn's handoff. Local to the turn because
@@ -25,36 +25,83 @@ export function TurnBlock({
   scope,
   now,
   onSubmitHandoff,
+  onAskAgain,
+  canAsk,
   ref,
 }: {
   readonly turn: TurnView;
   readonly scope: WidgetScope;
   readonly now: Date;
-  readonly onSubmitHandoff: SubmitHandoff;
+  /** Null when there is no way to send a question to a person yet. */
+  readonly onSubmitHandoff: SubmitHandoff | null;
+  /** Null on every turn but the newest: an older one has been moved on from. */
+  readonly onAskAgain: ((question: string) => void) | null;
+  /** Whether a question could be sent right now. */
+  readonly canAsk: boolean;
   /** Set on the newest turn so the panel can scroll it into view. */
   readonly ref?: Ref<HTMLDivElement> | undefined;
 }): ReactElement {
   const [handoff, setHandoff] = useState<Handoff>({ phase: "untouched" });
-  // Partial answers only offer the form; the visitor already has most of what
-  // they asked for. Every other gap state opens it straight away.
-  const offerOnly = turn.kind === "partial" && handoff.phase === "untouched";
   const recipient = handoffRecipient(scope);
 
-  const form = (defaultQuestion: string, cta: string): ReactElement =>
-    handoff.phase === "sent" ? (
-      <div className="mt-3">
-        <HandoffSent receipt={handoff.receipt} recipient={recipient} replyTime={scope.replyTime} />
-      </div>
-    ) : (
-      <HandoffForm
-        defaultQuestion={defaultQuestion}
-        recipient={recipient}
-        replyTime={scope.replyTime}
-        cta={cta}
-        onSubmit={onSubmitHandoff}
-        onSent={(receipt) => setHandoff({ phase: "sent", receipt })}
-      />
-    );
+  /** A button first. The form, and the email it asks for, only once pressed. */
+  const sendToPerson = (
+    defaultQuestion: string,
+    label = `Write to ${recipient}`,
+  ): ReactElement | null => {
+    if (!onSubmitHandoff) {
+      return null;
+    }
+    switch (handoff.phase) {
+      case "untouched":
+        return (
+          <button
+            type="button"
+            onClick={() => setHandoff({ phase: "opened" })}
+            className={`${BUTTON} border border-line bg-surface text-brand`}
+          >
+            {label}
+          </button>
+        );
+      case "opened":
+        return (
+          <HandoffForm
+            defaultQuestion={defaultQuestion}
+            recipient={recipient}
+            replyTime={scope.replyTime}
+            cta={`Send to ${recipient}`}
+            onSubmit={onSubmitHandoff}
+            onSent={(receipt) => setHandoff({ phase: "sent", receipt })}
+          />
+        );
+      case "sent":
+        return (
+          <div className="mt-3">
+            <HandoffSent
+              receipt={handoff.receipt}
+              recipient={recipient}
+              replyTime={scope.replyTime}
+            />
+          </div>
+        );
+      default: {
+        const exhaustive: never = handoff;
+        throw new Error(`Unhandled handoff ${JSON.stringify(exhaustive)}`);
+      }
+    }
+  };
+
+  const askAgain = (question: string): ReactElement | null =>
+    onAskAgain ? (
+      <button
+        type="button"
+        disabled={!canAsk}
+        onClick={() => onAskAgain(question)}
+        className={`${BUTTON} bg-brand text-brand-ink disabled:opacity-60`}
+      >
+        Ask again
+      </button>
+    ) : null;
 
   return (
     <div ref={ref} className="flex flex-col gap-4">
@@ -98,18 +145,11 @@ export function TurnBlock({
             >
               <p>
                 {turn.uncovered ??
-                  `The published content only partly covers this. ${recipient} can confirm the rest.`}
+                  `The published content only partly covers this.${onSubmitHandoff ? ` ${recipient} can confirm the rest.` : ""}`}
               </p>
-              {offerOnly ? (
-                <button
-                  type="button"
-                  onClick={() => setHandoff({ phase: "opened" })}
-                  className="mt-3 min-h-11 w-full rounded-[10px] border border-line bg-surface px-4 text-[15px] font-semibold text-brand"
-                >
-                  {turn.uncovered ? `Send this part to ${recipient}` : `Check with ${recipient}`}
-                </button>
-              ) : (
-                form(turn.uncovered ?? turn.question, `Send to ${recipient}`)
+              {sendToPerson(
+                turn.uncovered ?? turn.question,
+                turn.uncovered ? `Send this part to ${recipient}` : `Check with ${recipient}`,
               )}
             </GapNotice>
           </>
@@ -118,50 +158,55 @@ export function TurnBlock({
       case "not_found":
         return (
           <GapNotice heading={`Nothing ${scope.tenantName} has published covers this`}>
-            <p>Rather than guess, this can go to {recipient}.</p>
+            {onSubmitHandoff ? (
+              <p>Rather than guess, this can go to {recipient}.</p>
+            ) : (
+              <CannotSend tenantName={scope.tenantName} />
+            )}
             {turn.searched.length > 0 ? (
               <p className="mt-2 text-[13px] text-ink-3">
                 Looked in: {turn.searched.map((citation) => citation.title).join(", ")}
               </p>
             ) : null}
-            {form(turn.question, `Send to ${recipient}`)}
+            {sendToPerson(turn.question)}
             <LoopLine tenantName={scope.tenantName} />
           </GapNotice>
         );
 
       case "person_requested":
         return (
-          <GapNotice
-            heading={
-              turn.why === "asked"
-                ? `Passing you to ${recipient}`
-                : `${recipient} handles this directly`
-            }
-          >
-            <p>
-              {turn.why === "asked"
-                ? "Leave your email and the question, and a person will reply."
-                : "Questions about refunds, cancellations or legal matters go to a person rather than being answered automatically."}
-            </p>
-            {form(turn.question, `Send to ${recipient}`)}
+          <GapNotice heading={personHeading(turn.why, recipient, onSubmitHandoff !== null)}>
+            {turn.why === "sensitive" ? (
+              <p>
+                Questions about refunds, cancellations or legal matters go to a person rather than
+                being answered automatically.
+              </p>
+            ) : onSubmitHandoff ? (
+              <p>Leave your email and the question, and a person will reply.</p>
+            ) : null}
+            {onSubmitHandoff ? null : <CannotSend tenantName={scope.tenantName} />}
+            {sendToPerson(turn.question)}
           </GapNotice>
         );
 
       case "unavailable":
         return (
           <GapNotice heading="Can't search right now">
-            <p>Something on our side is not working. Your question can still go to {recipient}.</p>
-            {form(turn.question, `Send to ${recipient}`)}
+            <p>
+              Something on our side is not working.
+              {onSubmitHandoff ? ` Your question can still go to ${recipient}.` : null}
+            </p>
+            {askAgain(turn.question)}
+            {sendToPerson(turn.question)}
           </GapNotice>
         );
 
       case "failed":
         return (
           <GapNotice heading="That didn't come through">
-            <p>
-              The connection dropped before an answer arrived. Ask again, or send it to {recipient}.
-            </p>
-            {form(turn.question, `Send to ${recipient}`)}
+            <p>No answer arrived for this question.</p>
+            {askAgain(turn.question)}
+            {sendToPerson(turn.question)}
           </GapNotice>
         );
 
@@ -171,4 +216,13 @@ export function TurnBlock({
       }
     }
   }
+}
+
+const BUTTON = "mt-3 min-h-11 w-full rounded-[10px] px-4 text-[15px] font-semibold";
+
+function personHeading(why: "asked" | "sensitive", recipient: string, canSend: boolean): string {
+  if (!canSend) {
+    return why === "asked" ? "You can't reach a person from here yet" : "This one needs a person";
+  }
+  return why === "asked" ? `Passing you to ${recipient}` : `${recipient} handles this directly`;
 }

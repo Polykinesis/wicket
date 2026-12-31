@@ -135,7 +135,8 @@ const HANDOFFS = {
   rate_limited: { kind: "rate_limited" },
   unavailable: { kind: "unavailable" },
   invalid: { kind: "invalid", field: "email", message: "That address bounced last time" },
-} satisfies Record<string, HandoffError | null>;
+  not_built: "not_built",
+} satisfies Record<string, HandoffError | "not_built" | null>;
 
 /** Every switchable dimension, keyed by its query parameter. */
 const PARAMS: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
@@ -161,7 +162,10 @@ function pick<T>(search: URLSearchParams, name: string, table: Readonly<Record<s
   return value;
 }
 
-function fakeHandoff(failure: HandoffError | null): SubmitHandoff {
+function fakeHandoff(failure: HandoffError | "not_built" | null): SubmitHandoff | null {
+  if (failure === "not_built") {
+    return null;
+  }
   return async (input) => {
     await new Promise((resolve) => setTimeout(resolve, 700));
     return failure ? err(failure) : ok({ reference: "NR-4F2K", email: input.email });

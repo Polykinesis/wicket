@@ -11,9 +11,9 @@ const CONNECTION_NOTE: Readonly<Record<Exclude<ConnectionView, "ready">, string>
 };
 
 /**
- * Question input plus the always-visible way out to a person. Enter sends,
- * Shift+Enter adds a line. Sending is blocked while a turn is in flight, typing
- * is not, so a visitor can draft the follow-up while the answer streams.
+ * Question input plus the way out to a person, whenever there is one. Enter
+ * sends, Shift+Enter adds a line. Sending is blocked while a turn is in flight,
+ * typing is not, so a visitor can draft the follow-up while the answer streams.
  */
 export function Composer({
   tenantName,
@@ -29,7 +29,8 @@ export function Composer({
   /** Why nothing can be sent yet. Typing still works, so a question can wait here. */
   readonly hold: string | null;
   readonly onAsk: (question: string) => void;
-  readonly onTalkToPerson: () => void;
+  /** Null while there is no way to send to a person: a link to nowhere is worse than none. */
+  readonly onTalkToPerson: (() => void) | null;
 }): ReactElement {
   const id = useId();
   const [value, setValue] = useState("");
@@ -88,13 +89,15 @@ export function Composer({
               ? `Only uses what ${tenantName} has published`
               : CONNECTION_NOTE[connection])}
         </span>
-        <button
-          type="button"
-          onClick={onTalkToPerson}
-          className="shrink-0 py-1 font-semibold text-brand underline underline-offset-2 max-sm:min-h-11"
-        >
-          Talk to a person
-        </button>
+        {onTalkToPerson ? (
+          <button
+            type="button"
+            onClick={onTalkToPerson}
+            className="shrink-0 py-1 font-semibold text-brand underline underline-offset-2 max-sm:min-h-11"
+          >
+            Talk to a person
+          </button>
+        ) : null}
       </div>
     </div>
   );

@@ -101,6 +101,15 @@ export function LoopLine({ tenantName }: { readonly tenantName: string }): React
   );
 }
 
+/** There is no way to send a question on yet, so point somewhere that works. */
+export function CannotSend({ tenantName }: { readonly tenantName: string }): ReactElement {
+  return (
+    <p>
+      Sending a question from this chat is not available yet. Please contact {tenantName} directly.
+    </p>
+  );
+}
+
 export function HandoffSent({
   receipt,
   recipient,

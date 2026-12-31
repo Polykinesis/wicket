@@ -25,7 +25,8 @@ export type ClientError =
 export interface WidgetClient {
   fetchConfig(): Promise<Result<WidgetPublicConfig, ClientError>>;
   mintSession(turnstileToken: string): Promise<Result<VisitorSession, ClientError>>;
-  readonly submitHandoff: SubmitHandoff;
+  /** Null until there is a route to send to; see `SubmitHandoff`. */
+  readonly submitHandoff: SubmitHandoff | null;
   /** Where the chat socket connects, without the token. */
   socketUrl(): URL;
 }
@@ -62,9 +63,8 @@ export function httpClient(
         visitorSessionSchema,
       );
     },
-    // The handoff route does not exist yet (plan.md, after Phase 4). Until it
-    // does, the form's existing "did not send" path is what the visitor sees.
-    submitHandoff: async () => err({ kind: "unavailable" }),
+    // The handoff route does not exist yet (plan.md, after Phase 4).
+    submitHandoff: null,
     socketUrl() {
       const u = url("/chat");
       u.protocol = u.protocol === "http:" ? "ws:" : "wss:";

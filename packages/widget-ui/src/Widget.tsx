@@ -18,7 +18,8 @@ export interface WidgetProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly onAsk: (question: string) => void;
-  readonly onSubmitHandoff: SubmitHandoff;
+  /** Null while there is no way to send a question to a person. */
+  readonly onSubmitHandoff: SubmitHandoff | null;
   /** Icon-only launcher for crowded host corners. Labelled by default. */
   readonly launcher?: LauncherVariant;
   /**
@@ -98,6 +99,15 @@ export function Widget({
     scrollToLatest(bodyRef.current, latestRef.current);
   }, [open, turnCount]);
 
+  // It opens below the conversation, which can be well out of sight.
+  const directRef = useRef<HTMLDivElement>(null);
+  const directOpen = direct.phase === "open";
+  useEffect(() => {
+    if (directOpen) {
+      scrollToLatest(bodyRef.current, directRef.current);
+    }
+  }, [directOpen]);
+
   const inline = placement === "inline";
   if (!open && !inline) {
     return (
@@ -128,8 +138,11 @@ export function Widget({
           connection={connection}
           hold={hold}
           onAsk={onAsk}
-          onTalkToPerson={() =>
-            setDirect((current) => (current.phase === "sent" ? current : { phase: "open" }))
+          onTalkToPerson={
+            onSubmitHandoff
+              ? () =>
+                  setDirect((current) => (current.phase === "sent" ? current : { phase: "open" }))
+              : null
           }
         />
       }
@@ -152,25 +165,29 @@ export function Widget({
           scope={scope}
           now={now}
           onSubmitHandoff={onSubmitHandoff}
+          onAskAgain={index === turns.length - 1 ? onAsk : null}
+          canAsk={!busy && connection === "ready" && hold === null}
         />
       ))}
-      {direct.phase === "open" ? (
-        <GapNotice heading={`Message ${recipient}`}>
-          <HandoffForm
-            defaultQuestion=""
-            recipient={recipient}
-            replyTime={scope.replyTime}
-            cta={`Send to ${recipient}`}
-            onSubmit={onSubmitHandoff}
-            onSent={(receipt) => setDirect({ phase: "sent", receipt })}
-          />
-        </GapNotice>
+      {direct.phase === "open" && onSubmitHandoff ? (
+        <div ref={directRef}>
+          <GapNotice heading={`Message ${recipient}`}>
+            <HandoffForm
+              defaultQuestion=""
+              recipient={recipient}
+              replyTime={scope.replyTime}
+              cta={`Send to ${recipient}`}
+              onSubmit={onSubmitHandoff}
+              onSent={(receipt) => setDirect({ phase: "sent", receipt })}
+            />
+          </GapNotice>
+        </div>
       ) : null}
       {direct.phase === "sent" ? (
         <HandoffSent receipt={direct.receipt} recipient={recipient} replyTime={scope.replyTime} />
       ) : null}
       <p className="sr-only" role="status">
-        {last && !busy ? ANNOUNCE[last.kind] : ""}
+        {last && !busy ? announce(last.kind, onSubmitHandoff !== null) : ""}
       </p>
     </Panel>
   );
@@ -208,14 +225,27 @@ function scrollToLatest(scroller: HTMLDivElement | null, latest: HTMLDivElement 
 /**
  * What a screen reader hears when a turn settles. Streaming text is not put in
  * a live region, since reading every delta aloud is unusable; this one line
- * says the turn is done and what kind of outcome to look for.
+ * says the turn is done and what kind of outcome to look for. The offer of a
+ * person is only made when there is a way to send to one.
  */
-const ANNOUNCE: Readonly<Record<TurnKind, string>> = {
-  searching: "",
-  answered: "Answer ready, with its source.",
-  partial: "Partly answered. The rest can go to a person.",
-  not_found: "Not covered in the published content. You can send the question to a person.",
-  person_requested: "You can send this to a person.",
-  unavailable: "Search is unavailable. You can send the question to a person.",
-  failed: "The answer did not arrive.",
-};
+function announce(kind: TurnKind, canSend: boolean): string {
+  const { outcome, offer } = ANNOUNCE[kind];
+  return canSend && offer ? `${outcome} ${offer}` : outcome;
+}
+
+const ANNOUNCE: Readonly<Record<TurnKind, { readonly outcome: string; readonly offer?: string }>> =
+  {
+    searching: { outcome: "" },
+    answered: { outcome: "Answer ready, with its source." },
+    partial: { outcome: "Partly answered.", offer: "The rest can go to a person." },
+    not_found: {
+      outcome: "Not covered in the published content.",
+      offer: "You can send the question to a person.",
+    },
+    person_requested: { outcome: "This needs a person.", offer: "You can send it to one." },
+    unavailable: {
+      outcome: "Search is unavailable. You can ask again.",
+      offer: "You can also send the question to a person.",
+    },
+    failed: { outcome: "The answer did not arrive. You can ask again." },
+  };

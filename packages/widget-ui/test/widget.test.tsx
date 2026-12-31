@@ -222,6 +222,65 @@ describe("fragmentLink", () => {
   });
 });
 
+const writeToSam = (): void => {
+  fireEvent.click(screen.getByRole("button", { name: "Write to Sam" }));
+};
+
+describe("a turn that got no answer", () => {
+  const failed = deriveTurn("Can I pause?", undefined, "ready");
+  const unavailable = turn(
+    assistant(escalation({ escalated: true, signal: 1, rule: "retrieval_failed", reason: "x" })),
+  );
+
+  it.each([
+    ["never arrived", failed],
+    ["could not be looked up", unavailable],
+  ])("can be asked again when it %s", (_why, view) => {
+    const { props } = renderWidget({ turns: [view] });
+    expect(screen.queryByLabelText("Your email")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Ask again" }));
+    expect(props.onAsk).toHaveBeenCalledWith("Can I pause?");
+  });
+
+  it("cannot be asked again while the connection is down", () => {
+    renderWidget({ turns: [failed], connection: "offline" });
+    expect(screen.getByRole("button", { name: "Ask again" })).toHaveProperty("disabled", true);
+  });
+
+  it("offers it on the newest turn only", () => {
+    renderWidget({ turns: [failed, failed] });
+    expect(screen.getAllByRole("button", { name: "Ask again" })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "Write to Sam" })).toHaveLength(2);
+  });
+});
+
+describe("while there is no way to send to a person", () => {
+  const escalated = (rule: string, ...before: Parameters<typeof assistant>) =>
+    turn(assistant(...before, escalation({ escalated: true, signal: 1, rule, reason: "x" })));
+  const NOT_YET = /not available yet. Please contact Northwind Rota directly/;
+
+  it.each([
+    ["failed", deriveTurn("Q", undefined, "ready"), false],
+    ["unavailable", escalated("retrieval_failed"), false],
+    ["partial", escalated("below_confidence_threshold", text("Probably.")), false],
+    ["not found", escalated("no_chunks"), true],
+    ["asked for a person", escalated("asked_for_human"), true],
+    ["sensitive", escalated("sensitive_topic"), true],
+  ])("promises nobody and asks for nothing: %s", (_state, view, saysSo) => {
+    renderWidget({ turns: [view], onSubmitHandoff: null });
+    expect(screen.queryByLabelText("Your email")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Sam/ })).toBeNull();
+    // "Sam" is who a question would go to, so any mention is an offer.
+    expect(screen.queryByText(/Sam|can go to a person|will reply/)).toBeNull();
+    expect(screen.queryAllByText(NOT_YET)).toHaveLength(saysSo ? 1 : 0);
+  });
+
+  it("has no link to a person, which would lead nowhere", () => {
+    renderWidget({ onSubmitHandoff: null });
+    expect(screen.queryByRole("button", { name: "Talk to a person" })).toBeNull();
+  });
+});
+
 describe("not found and handoff", () => {
   const notFound = (): TurnView =>
     turn(
@@ -245,6 +304,14 @@ describe("not found and handoff", () => {
     ).toBeTruthy();
     expect(screen.getByText("Looked in: Pricing, FAQ")).toBeTruthy();
     expect(screen.queryByText(/Let me pass you/)).toBeNull();
+  });
+
+  it("asks for an email only once someone wants to write, and never for a name", () => {
+    renderWidget({ turns: [notFound()] });
+    expect(screen.queryByLabelText("Your email")).toBeNull();
+    writeToSam();
+    expect(document.activeElement).toBe(screen.getByLabelText("Your email"));
+    expect(screen.queryByLabelText(/Name/)).toBeNull();
     expect(screen.getByLabelText("Your question")).toHaveProperty(
       "value",
       "Do you do charity discounts?",
@@ -254,6 +321,7 @@ describe("not found and handoff", () => {
   it("validates before sending and puts the error by the field", async () => {
     const submit = vi.fn(sent);
     renderWidget({ turns: [notFound()], onSubmitHandoff: submit });
+    writeToSam();
     fireEvent.click(screen.getByRole("button", { name: "Send to Sam" }));
     expect(await screen.findByText(/Enter an email address/)).toBeTruthy();
     expect(screen.getByLabelText("Your email").getAttribute("aria-invalid")).toBe("true");
@@ -263,12 +331,12 @@ describe("not found and handoff", () => {
   it("sends and confirms with the reference", async () => {
     const submit = vi.fn(sent);
     renderWidget({ turns: [notFound()], onSubmitHandoff: submit });
+    writeToSam();
     fireEvent.change(screen.getByLabelText("Your email"), { target: { value: "jo@example.com" } });
     fireEvent.click(screen.getByRole("button", { name: "Send to Sam" }));
     expect(await screen.findByText("NR-4F2K")).toBeTruthy();
     expect(submit).toHaveBeenCalledWith({
       email: "jo@example.com",
-      name: null,
       question: "Do you do charity discounts?",
     });
   });
@@ -276,6 +344,7 @@ describe("not found and handoff", () => {
   it("keeps what was typed when sending fails", async () => {
     const failing: SubmitHandoff = async () => err({ kind: "unavailable" });
     renderWidget({ turns: [notFound()], onSubmitHandoff: failing });
+    writeToSam();
     fireEvent.change(screen.getByLabelText("Your email"), { target: { value: "jo@example.com" } });
     fireEvent.click(screen.getByRole("button", { name: "Send to Sam" }));
     expect((await screen.findByRole("alert")).textContent).toMatch(/did not send/);
@@ -336,7 +405,7 @@ describe("composer", () => {
     expect(screen.getByRole("button", { name: "Send question" })).toHaveProperty("disabled", true);
   });
 
-  it("always offers a person, independent of any turn", async () => {
+  it("offers a person whenever one can be sent to, independent of any turn", async () => {
     renderWidget();
     fireEvent.click(screen.getByRole("button", { name: "Talk to a person" }));
     const section = screen.getByRole("region", { name: "Message Sam" });

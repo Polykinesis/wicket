@@ -1,4 +1,4 @@
-import { type FormEvent, type ReactElement, useId, useState } from "react";
+import { type FormEvent, type ReactElement, useEffect, useId, useRef, useState } from "react";
 import {
   type HandoffField,
   type HandoffReceipt,
@@ -17,6 +17,9 @@ type FormState =
  * Inline handoff. Validates on submit, shows each error next to its field, and
  * keeps everything typed when sending fails: losing a visitor's message on a
  * network blip is the one thing this form must never do.
+ *
+ * Only ever shown because someone asked for it, so it takes focus: the button
+ * they pressed is gone by the time this is on screen.
  */
 export function HandoffForm({
   defaultQuestion,
@@ -37,19 +40,24 @@ export function HandoffForm({
   const [state, setState] = useState<FormState>({ phase: "editing", errors: {} });
   const errors = state.phase === "editing" ? state.errors : {};
 
+  const emailRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    // Scrolling is the panel's job; the browser's own would also move the page.
+    emailRef.current?.focus({ preventScroll: true });
+  }, []);
+
   async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const parsed = handoffInputSchema.safeParse({
       email: String(form.get("email") ?? ""),
-      name: String(form.get("name") ?? ""),
       question: String(form.get("question") ?? ""),
     });
     if (!parsed.success) {
       const next: Partial<Record<HandoffField, string>> = {};
       for (const issue of parsed.error.issues) {
         const field = issue.path[0];
-        if ((field === "email" || field === "name" || field === "question") && !next[field]) {
+        if ((field === "email" || field === "question") && !next[field]) {
           next[field] = issue.message;
         }
       }
@@ -78,6 +86,7 @@ export function HandoffForm({
     >
       <Field id={`${id}-email`} label="Your email" error={errors.email}>
         <input
+          ref={emailRef}
           id={`${id}-email`}
           name="email"
           type="email"
@@ -87,16 +96,6 @@ export function HandoffForm({
           placeholder="you@company.com"
           aria-invalid={errors.email ? true : undefined}
           aria-describedby={errors.email ? `${id}-email-error` : undefined}
-          className={inputClass}
-        />
-      </Field>
-      <Field id={`${id}-name`} label="Name" optional error={errors.name}>
-        <input
-          id={`${id}-name`}
-          name="name"
-          autoComplete="name"
-          aria-invalid={errors.name ? true : undefined}
-          aria-describedby={errors.name ? `${id}-name-error` : undefined}
           className={inputClass}
         />
       </Field>
@@ -141,13 +140,11 @@ const inputClass =
 function Field({
   id,
   label,
-  optional = false,
   error,
   children,
 }: {
   readonly id: string;
   readonly label: string;
-  readonly optional?: boolean;
   readonly error: string | undefined;
   readonly children: ReactElement;
 }): ReactElement {
@@ -155,7 +152,6 @@ function Field({
     <div>
       <label htmlFor={id} className="mb-1 block text-[13px] font-semibold">
         {label}
-        {optional ? <span className="font-normal text-ink-3"> (optional)</span> : null}
       </label>
       {children}
       {error ? (

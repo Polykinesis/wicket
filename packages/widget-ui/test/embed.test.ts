@@ -146,13 +146,8 @@ describe("httpClient", () => {
     );
   });
 
-  it("says handoff is unavailable until the route exists", async () => {
-    const result = await httpClient("https://w.example.com", "wk_x").submitHandoff({
-      email: "a@b.co",
-      name: null,
-      question: "q",
-    });
-    expect(result).toEqual({ ok: false, error: { kind: "unavailable" } });
+  it("offers no handoff until the route exists", () => {
+    expect(httpClient("https://w.example.com", "wk_x").submitHandoff).toBeNull();
   });
 
   it("fixture succeeds by default and accepts overrides", async () => {

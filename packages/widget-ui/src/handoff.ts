@@ -6,15 +6,10 @@ import { z } from "zod";
  *
  * Validated here for inline errors and again on the server, which is the check
  * that counts. Email is the only way the reply reaches them, so it is the only
- * required contact field.
+ * contact detail asked for.
  */
 export const handoffInputSchema = z.object({
   email: z.email("Enter an email address so the reply can reach you"),
-  name: z
-    .string()
-    .trim()
-    .max(100, "Keep the name under 100 characters")
-    .transform((value) => value || null),
   question: z
     .string()
     .trim()
@@ -39,6 +34,9 @@ export interface HandoffReceipt {
 /**
  * Supplied by the embed, which owns the transport. The components only render
  * and validate, so they stay testable with a fixture implementation.
+ *
+ * Where a component takes `SubmitHandoff | null`, null means there is no way to
+ * send yet. It then says so, and offers nothing that would only fail.
  */
 export type SubmitHandoff = (input: HandoffInput) => Promise<Result<HandoffReceipt, HandoffError>>;
 
