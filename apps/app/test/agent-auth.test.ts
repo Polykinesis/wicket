@@ -130,6 +130,17 @@ describe("authoriseAgentRequest, staff path", () => {
     expect(await authoriseAgentRequest(request)).toBeNull();
   });
 
+  it("applies the same tenant check to a conversation's history", async () => {
+    const history = (name: string, cookie: string) =>
+      new Request(`${agentUrl(name)}/get-messages`, { headers: { cookie } });
+    const name = conversationAgentName(tenantId, conversationId);
+    expect((await authoriseAgentRequest(history(name, await staffCookie())))?.kind).toBe("staff");
+
+    const other = await staffCookie({ tenantId: newTenantId() });
+    expect(await authoriseAgentRequest(history(name, other))).toBeNull();
+    expect(await authoriseAgentRequest(history(name, ""))).toBeNull();
+  });
+
   it("rejects a revoked session", async () => {
     const sid = newSessionId();
     const token = await signSession(
@@ -171,6 +182,14 @@ describe("conversationNameFrom", () => {
 
   it("refuses any agent namespace but conversation", () => {
     expect(conversationNameFrom(new URL("https://app.example.com/agents/presence/x"))).toBeNull();
+  });
+
+  it("allows the history path and no other suffix", () => {
+    const name = conversationAgentName(tenantId, conversationId);
+    expect(conversationNameFrom(new URL(`${agentUrl(name)}/get-messages`))).toBe(name);
+    expect(conversationNameFrom(new URL(`${agentUrl(name)}/anything`))).toBeNull();
+    expect(conversationNameFrom(new URL(`${agentUrl(name)}/get-messages/x`))).toBeNull();
+    expect(conversationNameFrom(new URL(`${agentUrl(name)}/sub/get-messages`))).toBeNull();
   });
 
   it("refuses a path with the wrong number of segments", () => {

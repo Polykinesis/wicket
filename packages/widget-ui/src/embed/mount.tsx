@@ -8,6 +8,7 @@ import { httpClient, type WidgetClient } from "./client.ts";
 import { connectionView } from "./connection.ts";
 import { Shell } from "./Shell.tsx";
 import { type SessionStore, sessionStore } from "./session.ts";
+import { adoptStyles } from "./styles.ts";
 import { ScriptTurnstile, type TurnstileChallenge } from "./turnstile.ts";
 import { useNow } from "./useNow.ts";
 import { useWidgetChat } from "./useWidgetChat.ts";
@@ -98,18 +99,6 @@ export function mountWidget(hostEl: HTMLElement, options: MountOptions): Mounted
       hostEl.style.removeProperty("--color-brand-ink");
     },
   };
-}
-
-function adoptStyles(shadow: ShadowRoot, css: string): void {
-  try {
-    const sheet = new CSSStyleSheet();
-    sheet.replaceSync(css);
-    shadow.adoptedStyleSheets = [sheet];
-  } catch {
-    const style = document.createElement("style");
-    style.textContent = css;
-    shadow.append(style);
-  }
 }
 
 function WidgetApp({

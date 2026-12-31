@@ -1,5 +1,6 @@
 export { type WidgetScope, widgetScopeSchema } from "@cf-chat/shared/widget";
 export type { LauncherVariant } from "./components/Panel.tsx";
+export type { PreparingView } from "./components/Preparing.tsx";
 export { Shell } from "./embed/Shell.tsx";
 export {
   type HandoffError,

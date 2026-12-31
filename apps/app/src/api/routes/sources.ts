@@ -48,6 +48,7 @@ function toSummary(row: SourceRow) {
     sizeBytes: row.sizeBytes,
     status: row.status,
     chunkCount: row.chunkCount,
+    errorCode: row.errorCode,
     errorMessage: row.errorMessage,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),

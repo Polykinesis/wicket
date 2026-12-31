@@ -83,6 +83,9 @@ function assertNever(value: never): never {
  * desktop, so focus is moved in on open and Escape closes, but focus is not
  * trapped. Fills its container; the shell decides the container's size, and
  * strips the radius and border when it goes full screen.
+ *
+ * With no `onClose` it is part of the page rather than on top of it: a labelled
+ * region with no Close button, and it keeps its frame at every width.
  */
 export function Panel({
   title,
@@ -95,7 +98,8 @@ export function Panel({
 }: {
   readonly title: string;
   readonly scopeLine: string | null;
-  readonly onClose: () => void;
+  /** Null when the panel is a fixed part of the page and cannot be closed. */
+  readonly onClose: (() => void) | null;
   readonly footer: ReactNode;
   /**
    * Move focus to Close when the panel appears. True when the visitor opened
@@ -120,19 +124,8 @@ export function Panel({
     }
   }, []);
 
-  return (
-    <div
-      role="dialog"
-      aria-labelledby={titleId}
-      aria-describedby={scopeLine ? scopeId : undefined}
-      onKeyDown={(event) => {
-        if (event.key === "Escape") {
-          event.stopPropagation();
-          onClose();
-        }
-      }}
-      className="flex size-full flex-col overflow-hidden rounded-[14px] border border-line bg-surface shadow-panel max-sm:rounded-none max-sm:border-0"
-    >
+  const content = (
+    <>
       <header className="flex items-start gap-3 border-b border-line px-4.5 pt-4 pb-3.5 max-sm:pt-[max(1rem,env(safe-area-inset-top))]">
         <div className="min-w-0 flex-1">
           <h2 id={titleId} className="text-base font-semibold tracking-tight">
@@ -144,15 +137,17 @@ export function Panel({
             </p>
           ) : null}
         </div>
-        <button
-          ref={closeRef}
-          type="button"
-          onClick={onClose}
-          aria-label="Close"
-          className="-mt-2.5 -mr-2.5 grid size-11 place-items-center rounded-[10px] text-ink-2 hover:bg-surface-2"
-        >
-          <CloseIcon />
-        </button>
+        {onClose ? (
+          <button
+            ref={closeRef}
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="-mt-2.5 -mr-2.5 grid size-11 place-items-center rounded-[10px] text-ink-2 hover:bg-surface-2"
+          >
+            <CloseIcon />
+          </button>
+        ) : null}
       </header>
       <div
         ref={bodyRef}
@@ -161,6 +156,33 @@ export function Panel({
         {children}
       </div>
       {footer}
+    </>
+  );
+
+  if (!onClose) {
+    return (
+      <section aria-labelledby={titleId} className={FRAME}>
+        {content}
+      </section>
+    );
+  }
+  return (
+    <div
+      role="dialog"
+      aria-labelledby={titleId}
+      aria-describedby={scopeLine ? scopeId : undefined}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          event.stopPropagation();
+          onClose();
+        }
+      }}
+      className={`${FRAME} shadow-panel max-sm:rounded-none max-sm:border-0`}
+    >
+      {content}
     </div>
   );
 }
+
+const FRAME =
+  "flex size-full flex-col overflow-hidden rounded-[14px] border border-line bg-surface";

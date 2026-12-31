@@ -19,12 +19,15 @@ export function Composer({
   tenantName,
   busy,
   connection,
+  hold,
   onAsk,
   onTalkToPerson,
 }: {
   readonly tenantName: string;
   readonly busy: boolean;
   readonly connection: ConnectionView;
+  /** Why nothing can be sent yet. Typing still works, so a question can wait here. */
+  readonly hold: string | null;
   readonly onAsk: (question: string) => void;
   readonly onTalkToPerson: () => void;
 }): ReactElement {
@@ -33,7 +36,7 @@ export function Composer({
   const question = value.trim();
   // Typing is allowed while connecting so the question is ready when the
   // socket is; only sending waits. Refused disables the input outright.
-  const canSend = !busy && connection === "ready" && question.length > 0;
+  const canSend = !busy && hold === null && connection === "ready" && question.length > 0;
 
   function send(event?: FormEvent): void {
     event?.preventDefault();
@@ -80,9 +83,10 @@ export function Composer({
       <div className="mt-2 flex items-center justify-between gap-2 text-xs text-ink-3 max-sm:flex-col max-sm:items-start max-sm:gap-0.5">
         {/* The footnote slot doubles as the connection status, so nothing new appears or shifts. */}
         <span role="status">
-          {connection === "ready"
-            ? `Only uses what ${tenantName} has published`
-            : CONNECTION_NOTE[connection]}
+          {hold ??
+            (connection === "ready"
+              ? `Only uses what ${tenantName} has published`
+              : CONNECTION_NOTE[connection])}
         </span>
         <button
           type="button"

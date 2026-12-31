@@ -8,6 +8,7 @@
     "./ids": "./src/ids.ts",
     "./reply": "./src/reply.ts",
     "./result": "./src/result.ts",
+    "./sources": "./src/sources.ts",
     "./widget": "./src/widget.ts"
   },
   "scripts": {

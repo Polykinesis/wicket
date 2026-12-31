@@ -3,6 +3,7 @@ import { Composer } from "./components/Composer.tsx";
 import { EmptyState } from "./components/EmptyState.tsx";
 import { HandoffForm } from "./components/HandoffForm.tsx";
 import { Launcher, type LauncherVariant, Panel } from "./components/Panel.tsx";
+import { Preparing, type PreparingView } from "./components/Preparing.tsx";
 import { ConnectionRefused, GapNotice, HandoffSent } from "./components/states.tsx";
 import { TurnBlock } from "./components/TurnBlock.tsx";
 import type { ConnectionView } from "./embed/connection.ts";
@@ -28,6 +29,18 @@ export interface WidgetProps {
   readonly connection?: ConnectionView;
   /** The host page, for the "On this page" line in the empty state. */
   readonly page?: { readonly title: string } | null;
+  /**
+   * `floating` (the default) opens over the page and can be closed. `inline` is
+   * a fixed part of the page: always open, no launcher and no Close button.
+   */
+  readonly placement?: "floating" | "inline";
+  /** The owner's preview only: how the content behind the chat is getting on. */
+  readonly preparing?: PreparingView | null;
+  /**
+   * The owner's preview only: why a question cannot be sent yet. Typing still
+   * works, and suggested questions are hidden because they send on click.
+   */
+  readonly hold?: string | null;
   /** Injected for tests and so relative dates agree with the server's clock. */
   readonly now?: Date;
 }
@@ -54,6 +67,9 @@ export function Widget({
   launcher = "labelled",
   connection = "ready",
   page = null,
+  placement = "floating",
+  preparing = null,
+  hold = null,
   now = new Date(),
 }: WidgetProps): ReactElement {
   const [direct, setDirect] = useState<Direct>({ phase: "closed" });
@@ -82,7 +98,8 @@ export function Widget({
     scrollToLatest(bodyRef.current, latestRef.current);
   }, [open, turnCount]);
 
-  if (!open) {
+  const inline = placement === "inline";
+  if (!open && !inline) {
     return (
       <Launcher
         label={launcherLabel(scope)}
@@ -101,7 +118,7 @@ export function Widget({
     <Panel
       title={`Ask ${scope.tenantName}`}
       scopeLine={scopeLine(scope, now)}
-      onClose={() => onOpenChange(false)}
+      onClose={inline ? null : () => onOpenChange(false)}
       focusOnMount={mounted.current}
       bodyRef={bodyRef}
       footer={
@@ -109,6 +126,7 @@ export function Widget({
           tenantName={scope.tenantName}
           busy={busy}
           connection={connection}
+          hold={hold}
           onAsk={onAsk}
           onTalkToPerson={() =>
             setDirect((current) => (current.phase === "sent" ? current : { phase: "open" }))
@@ -117,7 +135,11 @@ export function Widget({
       }
     >
       {connection === "refused" ? <ConnectionRefused /> : null}
-      {connection !== "refused" && turns.length === 0 ? (
+      {/* "Ready to try" has done its job once a question has been asked. */}
+      {preparing && (preparing.tone !== "ready" || turns.length === 0) ? (
+        <Preparing view={preparing} />
+      ) : null}
+      {connection !== "refused" && hold === null && turns.length === 0 ? (
         <EmptyState scope={scope} page={page} onAsk={onAsk} />
       ) : null}
       {turns.map((turn, index) => (

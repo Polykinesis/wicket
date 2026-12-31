@@ -4,12 +4,13 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite dev --port 3000",
-    "build": "vite build",
+    "dev": "pnpm widget-css && vite dev --port 3000",
+    "build": "pnpm widget-css && vite build",
+    "widget-css": "pnpm --filter @cf-chat/widget-ui build:css",
     "preview": "vite preview",
     "typecheck": "tsr generate && tsc --noEmit",
     "cf-typegen": "wrangler types --env-file .dev.vars.example",
-    "deploy": "vite build && wrangler deploy",
+    "deploy": "pnpm run build && wrangler deploy",
     "generate-routes": "tsr generate"
   },
   "dependencies": {

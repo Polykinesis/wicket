@@ -64,6 +64,8 @@ export interface SourceSummary {
   readonly sizeBytes: number;
   readonly status: SourceStatus;
   readonly chunkCount: number | null;
+  /** Why it failed, or `retrying` while a failed attempt waits for another go. */
+  readonly errorCode: string | null;
   readonly errorMessage: string | null;
   readonly createdAt: string;
   readonly updatedAt: string;
@@ -75,6 +77,17 @@ export interface SourcesResponse {
     readonly extensions: readonly string[];
     readonly maxFileBytes: number;
   };
+}
+
+/** The part of `GET /api/widget` the chat preview needs. Null until settings are saved. */
+export interface WidgetSettingsResponse {
+  readonly settings: {
+    readonly ownerName: string | null;
+    readonly replyTime: string | null;
+    readonly topics: readonly string[] | null;
+    readonly suggestedQuestions: readonly string[] | null;
+    readonly brandColor: string | null;
+  } | null;
 }
 
 export interface ChallengeResponse {

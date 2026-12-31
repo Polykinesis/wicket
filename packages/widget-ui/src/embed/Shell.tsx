@@ -5,10 +5,9 @@ import type { ReactElement, ReactNode } from "react";
  * they are given; this is the box.
  *
  * Floating only: a corner pill on desktop that opens into a fixed-size panel,
- * and a full-screen panel on phones. Inline placement (a docs page embedding
- * the panel permanently) is a known extension and deliberately absent: it
- * needs `open` forced on and `Panel` rendered without a Close button, which is
- * a `Widget` change no page asks for yet.
+ * and a full-screen panel on phones. A page that wants the panel as a fixed part
+ * of its layout does not use this: it gives `Widget` a box of its own and
+ * `placement="inline"`, as the dashboard's preview does.
  *
  * Fixed positioning works from inside a shadow root as long as no ancestor of
  * the host element creates a containing block (`transform`, `filter`,

@@ -171,7 +171,11 @@ async function authoriseStaff(
 }
 
 /**
- * The instance name out of `/agents/:agent/:name`.
+ * The instance name out of `/agents/:agent/:name`, or out of the same path with
+ * `/get-messages` after it, which is where `AIChatAgent` serves a conversation's
+ * history. The dashboard's chat preview reads it to carry on where it left off.
+ * Both forms give the same name, so both get the same tenant check; any other
+ * suffix is refused rather than passed on to the agent.
  *
  * Only the `conversation` namespace is routable. `routeAgentRequest` would
  * happily resolve any exported Agent class by its kebab-cased name, so
@@ -180,7 +184,11 @@ async function authoriseStaff(
  */
 export function conversationNameFrom(url: URL): string | null {
   const segments = url.pathname.split("/").filter(Boolean);
-  if (segments.length !== 3 || segments[0] !== "agents" || segments[1] !== "conversation") {
+  if (segments[0] !== "agents" || segments[1] !== "conversation") {
+    return null;
+  }
+  const isHistory = segments.length === 4 && segments[3] === "get-messages";
+  if (segments.length !== 3 && !isHistory) {
     return null;
   }
   return decodeURIComponent(segments[2] ?? "");
