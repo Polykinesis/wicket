@@ -1,5 +1,4 @@
 import {
-  decideEscalation,
   type EscalationDecision,
   type GenerationError,
   type Generator,
@@ -10,14 +9,6 @@ import {
 } from "@cf-chat/reply-loop";
 import type { RetrievedChunk, Retriever } from "@cf-chat/retrieval";
 import { DEFAULT_ESCALATION_THRESHOLDS, ok, type TenantId } from "@cf-chat/shared";
-
-/**
- * Thresholds of 0, so the model answers even where production would have handed
- * off before asking it. The real thresholds are applied afterwards, to the same
- * recorded turn. They do not switch signal 3 off: a visitor who asks for a
- * person still gets no search and no model.
- */
-const NO_THRESHOLDS = { retrieval: 0, confidence: 0 };
 
 export interface EvalTurnInput {
   readonly tenantId: TenantId;
@@ -35,7 +26,7 @@ export interface EvalTurn {
   readonly selfReport: SelfReport | null;
   readonly generationError: GenerationError | null;
   readonly usage: TokenUsage | null;
-  /** What production would have decided on this turn. */
+  /** What production decides on this turn, at the default thresholds. */
   readonly decisionAtDefaults: EscalationDecision;
   /** Generation only. Search is timed where it runs. */
   readonly firstTextMs: number | null;
@@ -53,7 +44,7 @@ export async function runEvalTurn(input: EvalTurnInput): Promise<EvalTurn> {
     messages: input.messages,
     retriever: replay(input.chunks),
     generator: record(input.generator, recorded),
-    thresholds: NO_THRESHOLDS,
+    thresholds: DEFAULT_ESCALATION_THRESHOLDS,
     context: input.pageTitle ? { pageTitle: input.pageTitle } : undefined,
   })) {
     if (event.type === "done") {
@@ -64,23 +55,13 @@ export async function runEvalTurn(input: EvalTurnInput): Promise<EvalTurn> {
     throw new Error("runTurn ended without a summary");
   }
 
-  const atDefaults = decideEscalation({
-    message: input.messages.at(-1)?.content ?? "",
-    chunks: input.chunks,
-    // The loop drops a report from a stream that failed, so this does too.
-    report: recorded.error ? null : recorded.report,
-    thresholds: DEFAULT_ESCALATION_THRESHOLDS,
-  });
-
   return {
     modelId: input.generator.modelId,
     answer: recorded.ran ? recorded.answer : null,
     selfReport: recorded.report,
     generationError: recorded.error,
     usage: settled.usage,
-    // `decideEscalation` cannot see a confident report with no answer in front
-    // of it. `runTurn` can, whatever the thresholds are.
-    decisionAtDefaults: atDefaults.escalate ? atDefaults : settled.decision,
+    decisionAtDefaults: settled.decision,
     firstTextMs: recorded.firstText === null ? null : recorded.firstText - startedAt,
     totalMs: Date.now() - startedAt,
   };

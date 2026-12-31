@@ -59,7 +59,7 @@ export const reportConfidenceTool = tool({
  *
  * Returns null rather than throwing or defaulting, because "the model did not
  * report" and "the model reported low confidence" have to stay distinguishable:
- * both escalate, but only one of them means the prompt is not working.
+ * only the second hands off.
  */
 export function parseSelfReport(input: unknown): SelfReport | null {
   const parsed = reportConfidenceInput.safeParse(input);

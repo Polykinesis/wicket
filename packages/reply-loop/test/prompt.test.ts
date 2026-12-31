@@ -72,6 +72,11 @@ describe("buildSystemPrompt", () => {
     expect(prompt).toMatch(/every turn/i);
   });
 
+  it("lets the model answer a greeting without a source", () => {
+    const prompt = buildSystemPrompt({ chunks: [], tenantName: "Acme" });
+    expect(prompt).toMatch(/greets you.*needs no source/i);
+  });
+
   it("carries the no em dash rule from CLAUDE.md into the generated copy", () => {
     expect(buildSystemPrompt({ chunks: [], tenantName: "Acme" })).toMatch(/em dash/i);
   });

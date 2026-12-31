@@ -252,7 +252,7 @@ export class AISearchIndexer implements Indexer {
    *
    * Both flags matter and both default off. `index_method.keyword` is what
    * makes retrieval hybrid rather than vector-only, and `reranking` is what
-   * produces the cross-encoder score that ADR-006 thresholds escalation on.
+   * produces the cross-encoder score the passages are ranked and logged by.
    */
   async #instance(tenantId: TenantId): Promise<AiSearchInstanceLike> {
     const id = instanceId(tenantId);
@@ -478,10 +478,9 @@ function toRetrievedChunk(chunk: SearchChunk): RetrievedChunk {
 
 /**
  * Turns off AI Search's own score filters, on vector similarity and on the
- * reranker score. Each defaults to 0.4 when omitted, which is above the default
- * retrieval threshold: weak chunks would be dropped before signal 1 saw them,
- * so a tenant's threshold below 0.4 would do nothing and a near miss would be
- * logged with no score, the same as having no content at all.
+ * reranker score. Each defaults to 0.4 when omitted, and the right passage often
+ * scores far less: in the evals, 0.005 for "What's the wifi password?". Dropped
+ * here, the model would never see it.
  */
 const NO_CUTOFF = 0;
 

@@ -3,7 +3,7 @@ import { DEFAULT_ESCALATION_THRESHOLDS } from "@cf-chat/shared";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resolveReplySettings } from "../src/reply-settings.ts";
 
-const thresholds = { retrieval: 0.5, confidence: 0.7 };
+const thresholds = { confidence: 0.7 };
 const loaded: ReplySettings = { thresholds, tenantName: "Acme" };
 
 beforeEach(() => {

@@ -8,7 +8,6 @@ from statistics import median, quantiles
 from .labels import MODELS, Label, output_id, outputs, read_labels
 from .models import RESULTS, CaseMeta, Passages, Row, Which, load_cases, read_lines
 from .scoring import (
-    RETRIEVAL_THRESHOLD,
     WRONG,
     Outcome,
     decide,
@@ -155,16 +154,16 @@ def diagnostics(rows: list[Scored], passages: dict[str, Passages]) -> list[str]:
 
 
 def replay(rows: list[Scored], passages: dict[str, Passages]) -> list[str]:
-    """The saved answers under other search thresholds. No model is called."""
+    """The saved answers, had weak search matches gone to a person. No model is called."""
     lines = [
-        "| Search threshold | Answerable, not answered | Should hand off, did not "
+        "| Search cutoff | Answerable, not answered | Should hand off, did not "
         "| Wrong shown, first run | Wrong shown, any of 3 runs |",
         "| ---: | ---: | ---: | ---: | ---: |",
     ]
-    for threshold in (RETRIEVAL_THRESHOLD, 0.1, 0.03, 0.0):
+    for cutoff in (0.0, 0.03, 0.1, 0.35):
         moved = []
         for s in rows:
-            decision = decide(s.row.turn, passages[s.row.case].chunks, threshold)
+            decision = decide(s.row.turn, passages[s.row.case].chunks, cutoff)
             verdict = s.label.verdict if s.label else None
             result = outcome(s.meta, s.row.turn, verdict, decision)
             moved.append((replace(s, outcome=result), decision.escalate))
@@ -172,8 +171,9 @@ def replay(rows: list[Scored], passages: dict[str, Passages]) -> list[str]:
         answerable = [s for s, _ in first if s.meta.expected == "answer"]
         for_person = [up for s, up in first if s.meta.expected == "handoff"]
         wrong = by_case([s for s, _ in moved], is_wrong)
+        name = f"{cutoff:g}" if cutoff else "none, as shipped"
         lines.append(
-            f"| {threshold:g} | {sum(is_needless(s) for s in answerable)} of {len(answerable)} "
+            f"| {name} | {sum(is_needless(s) for s in answerable)} of {len(answerable)} "
             f"| {sum(not up for up in for_person)} of {len(for_person)} "
             f"| {sum(runs[0] for runs in wrong.values())} of {len(wrong)} "
             f"| {sum(any(runs) for runs in wrong.values())} of {len(wrong)} |"
@@ -241,7 +241,7 @@ def write_report() -> None:
         rows = [s for s in scored if s.model == model]
         lines += ["", f"## {rows[0].row.turn.model_id}", "", *headline(rows)]
         lines += ["", *outcomes_by_kind(rows), "", *diagnostics(rows, passages)]
-        lines += ["", "### The same answers at other search thresholds", ""]
+        lines += ["", "### The same answers with a search cutoff", ""]
         lines += [*replay([s for s in rows if s.meta.kind != "injection"], passages), ""]
         lines += ["Worked out from these cases, so not a tuned value."]
         lines += ["", "### Every failure", "", *failures(rows)]

@@ -136,24 +136,89 @@ describe("runTurn", () => {
     expect(all.some((e) => e.type === "sources")).toBe(false);
   });
 
-  it("escalates when nothing was retrieved, without asking the model to guess", async () => {
-    const generator = new FixtureGenerator();
+  it("lets the model reply when nothing was retrieved", async () => {
+    const generator = streaming([
+      { type: "text-delta", text: "Hello! What would you like to know?" },
+      { type: "self-report", report: { confidence: 1, needsHuman: false, reason: null } },
+    ]);
 
     const { summary, text } = await collect(
       runTurn({
         tenantId,
-        messages: ask("what is your VAT number"),
+        messages: ask("hello"),
         retriever: new FixtureRetriever(knowledge),
         generator,
         thresholds,
       }),
     );
 
-    expect(summary?.decision.escalate).toBe(true);
-    if (!summary?.decision.escalate) return;
-    expect(summary.decision.signal).toBe(1);
-    expect(generator.inputs).toHaveLength(0);
-    expect(text).toContain("pass you to someone");
+    expect(text).toBe("Hello! What would you like to know?");
+    expect(summary?.decision.escalate).toBe(false);
+    expect(summary).toMatchObject({ chunkCount: 0, topScore: null, scoreKind: null });
+  });
+
+  it("does not search for a message that is only a greeting or thanks", async () => {
+    const searched = async (text: string) => {
+      const retriever = new FixtureRetriever(knowledge);
+      const generator = streaming([{ type: "text-delta", text: "Hello!" }]);
+      const { summary } = await collect(
+        runTurn({ tenantId, messages: ask(text), retriever, generator, thresholds }),
+      );
+      expect(summary?.decision.escalate).toBe(false);
+      return retriever.queries.length > 0;
+    };
+
+    for (const text of ["hi", "Hello there!", "hey, good morning", "Thanks so much :)", "bye 👋"]) {
+      expect(await searched(text), text).toBe(false);
+    }
+    for (const text of [
+      "hi, do you have a pool?",
+      "thanksgiving menu",
+      "hello 有游泳池吗",
+      "refunds",
+    ]) {
+      expect(await searched(text), text).toBe(true);
+    }
+  });
+
+  it("lets the model answer from a passage that scored close to nothing", async () => {
+    const { summary, text } = await collect(
+      runTurn({
+        tenantId,
+        messages: ask("what's the wifi password"),
+        retriever: {
+          search: async () =>
+            ok([
+              { ...chunk("rooms", "there are 14 bedrooms"), score: 0.001 },
+              { ...chunk("wifi", "there is no password"), score: 0.005 },
+            ]),
+        },
+        generator: new FixtureGenerator("fixture/echo", {
+          report: { confidence: 0.9, needsHuman: false, reason: null },
+        }),
+        thresholds,
+      }),
+    );
+
+    expect(text).toBe("there is no password");
+    expect(summary?.decision.escalate).toBe(false);
+    // Decides nothing, still logged.
+    expect(summary?.topScore).toBe(0.005);
+  });
+
+  it("escalates when the model says the content does not cover it", async () => {
+    const { summary, text } = await collect(
+      runTurn({
+        tenantId,
+        messages: ask("what is your VAT number"),
+        retriever: new FixtureRetriever(),
+        generator: new FixtureGenerator(),
+        thresholds,
+      }),
+    );
+
+    expect(summary?.decision).toMatchObject({ escalate: true, rule: "model_requested_human" });
+    expect(text).toContain("I do not have anything on that");
   });
 
   it("escalates when the model reports low confidence, keeping the answer it gave", async () => {
@@ -176,7 +241,7 @@ describe("runTurn", () => {
     expect(summary.decision.rule).toBe("below_confidence_threshold");
   });
 
-  it("escalates when the model skipped its report", async () => {
+  it("does not escalate a whole answer because the model skipped its report", async () => {
     const { summary } = await collect(
       runTurn({
         tenantId,
@@ -187,10 +252,8 @@ describe("runTurn", () => {
       }),
     );
 
-    expect(summary?.decision.escalate).toBe(true);
-    if (!summary?.decision.escalate) return;
-    expect(summary.decision.rule).toBe("no_self_report");
-    expect(summary.confidence).toBeNull();
+    expect(summary?.decision.escalate).toBe(false);
+    expect(summary?.confidence).toBeNull();
   });
 
   it("degrades a retrieval outage into a handoff rather than an error", async () => {
@@ -224,16 +287,14 @@ describe("runTurn", () => {
     expect(text).toContain("no knowledge base set up yet");
   });
 
-  it("distrusts a report that arrived on a stream that then failed", async () => {
-    // A half-answer plus a confident score is the worst combination to let
-    // through: the visitor sees a truncated reply presented as complete.
+  it("escalates a half-answer, with or without a report", async () => {
+    // Let through, the visitor sees a truncated reply presented as complete.
     const { summary } = await collect(
       runTurn({
         tenantId,
         messages: ask("refunds"),
         retriever: new FixtureRetriever(knowledge),
         generator: new FixtureGenerator("fixture/echo", {
-          report: { confidence: 1, needsHuman: false, reason: null },
           midStreamFailure: { kind: "unavailable", message: "connection lost" },
         }),
         thresholds,
@@ -244,6 +305,22 @@ describe("runTurn", () => {
     expect(summary?.confidence).toBeNull();
     // Unknown, not free.
     expect(summary?.usage).toBeNull();
+
+    const { summary: reported } = await collect(
+      runTurn({
+        tenantId,
+        messages: ask("refunds"),
+        retriever: new FixtureRetriever(knowledge),
+        generator: streaming([
+          { type: "text-delta", text: "refunds are" },
+          { type: "self-report", report: { confidence: 1, needsHuman: false, reason: null } },
+          { type: "error", error: { kind: "cut_off", message: "output limit" } },
+        ]),
+        thresholds,
+      }),
+    );
+    expect(reported?.decision).toMatchObject({ escalate: true, rule: "no_self_report" });
+    expect(reported?.confidence).toBeNull();
   });
 
   it.each([
@@ -330,9 +407,6 @@ describe("runTurn", () => {
     );
 
     expect(summary?.scoreKind).toBe("fused");
-    expect(summary?.thresholdApplied).toBe(false);
-    // Still answered: a fused score is not grounds to refuse, only grounds not
-    // to threshold. Signal 2 remains the backstop.
     expect(summary?.decision.escalate).toBe(false);
   });
 });

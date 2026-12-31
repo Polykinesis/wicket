@@ -31,9 +31,10 @@ export const tenants = pgTable("tenants", {
   slug: text("slug").notNull().unique(),
   plan: tenantPlan("plan").notNull().default("free"),
   /**
-   * ADR-006's two dials, per tenant. Null means "use the default from
-   * `@cf-chat/shared`", so a tenant that has never tuned anything carries no
-   * copy of a number we may want to change globally.
+   * Null means "use the default from `@cf-chat/shared`", so a tenant that has
+   * never tuned anything carries no copy of a number we may want to change
+   * globally. `retrievalThreshold` is no longer read: the search score does not
+   * decide anything since 31 December 2026.
    */
   retrievalThreshold: real("retrieval_threshold"),
   confidenceThreshold: real("confidence_threshold"),

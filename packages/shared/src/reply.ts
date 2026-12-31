@@ -10,26 +10,18 @@
 import { z } from "zod";
 import { type ConversationId, conversationIdSchema, type TenantId, tenantIdSchema } from "./ids.ts";
 
-/**
- * The two dials ADR-006 makes per-tenant config.
- *
- * `retrieval` is compared against the reranker cross-encoder score, never the
- * fused hybrid score, which is rank-derived and not comparable across queries.
- * `confidence` is compared against the model's own self report.
- */
+/** Per-tenant config: the model's own confidence below which a person takes over. */
 export interface EscalationThresholds {
-  readonly retrieval: number;
   readonly confidence: number;
 }
 
 /**
- * Starting points, not tuned values. ADR-006 gives no numbers and says tuning
- * happens from real traffic via traces and the eval set in build step 10, so
- * these are deliberately set to over-escalate: a confident wrong answer costs
- * more than an unnecessary handoff.
+ * A starting point, not a tuned value. ADR-006 also had a threshold on the
+ * search score. It was removed on 31 December 2026: the evals found the right
+ * passage scoring anywhere from 0.005 to 0.995, so it blocked most questions
+ * the content did answer.
  */
 export const DEFAULT_ESCALATION_THRESHOLDS: EscalationThresholds = {
-  retrieval: 0.35,
   confidence: 0.6,
 };
 
@@ -42,8 +34,10 @@ export const DEFAULT_ESCALATION_THRESHOLDS: EscalationThresholds = {
  * `reply-loop` derives its `EscalationRule` type from this, so there is one
  * source of truth (ADR-017).
  *
- * `retrieval_failed` means retrieval itself failed or is unconfigured, so
- * signal 1 could not be evaluated, which is different from it finding nothing.
+ * `retrieval_failed` means retrieval itself failed or is unconfigured.
+ * `no_self_report` now means only that the model failed or wrote nothing.
+ * `no_chunks` and `below_retrieval_threshold` are no longer fired, but stored
+ * conversations still carry them.
  */
 export const ESCALATION_RULES = [
   "no_chunks",

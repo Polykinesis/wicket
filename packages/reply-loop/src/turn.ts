@@ -1,16 +1,12 @@
 import {
   latestUserMessage,
+  type RetrievalError,
   type RetrievedChunk,
   type Retriever,
   type ScoreKind,
 } from "@cf-chat/retrieval";
-import type { EscalationThresholds, TenantId } from "@cf-chat/shared";
-import {
-  assessRetrieval,
-  checkHardRules,
-  checkSelfReport,
-  type EscalationDecision,
-} from "./escalation.ts";
+import { type EscalationThresholds, ok, type Result, type TenantId } from "@cf-chat/shared";
+import { checkHardRules, checkSelfReport, type EscalationDecision } from "./escalation.ts";
 import type { Generator, GeneratorMessage, SelfReport, TokenUsage, TurnContext } from "./types.ts";
 
 /**
@@ -38,12 +34,6 @@ export interface TurnSummary {
   readonly confidence: number | null;
   readonly decision: EscalationDecision;
   readonly modelId: string;
-  /**
-   * False when the reranker score was missing so signal 1's threshold could not
-   * be applied. Goes onto the span; a run of these means reranking is off on
-   * that tenant's instance.
-   */
-  readonly thresholdApplied: boolean;
   /** Null when no model ran, or it stopped before reporting. Never zero. */
   readonly usage: TokenUsage | null;
 }
@@ -59,13 +49,28 @@ export interface TurnInput {
   readonly context?: TurnContext | undefined;
 }
 
+const COULD_NOT_ANSWER: EscalationDecision = {
+  escalate: true,
+  signal: 2,
+  rule: "no_self_report",
+  reason: "The assistant could not answer just now.",
+};
+
+/**
+ * A message that is only a greeting, thanks or goodbye. English only: in another
+ * language it is searched like a question, and still answered. Punctuation is
+ * spelled out because `\W` also matches letters outside English, which would
+ * count "hello" plus a question in Chinese as a greeting.
+ */
+const SMALL_TALK =
+  /^[\s\p{P}\p{S}]*(?:(?:hi|hiya|hello|hey|good (?:morning|afternoon|evening)|how are you|thanks|thank you|cheers|bye|goodbye)(?: (?:there|again|so much|very much|a lot|today))?(?:[\s\p{P}\p{S}]+|$))+$/iu;
+
 /**
  * The reply loop.
  *
- * The three signals are evaluated where their inputs become available rather
- * than all at the end, so an escalation short-circuits the work below it: a
- * visitor asking for a human costs no retrieval and no inference, and a
- * question nothing matches costs no inference.
+ * The model always gets to reply, unless the visitor asked for a person or
+ * search is down. How well the passages matched is logged but decides nothing:
+ * "hello" matches no document and still deserves an answer.
  */
 export async function* runTurn(input: TurnInput): AsyncIterable<TurnEvent> {
   const question = latestUserMessage(input.messages);
@@ -88,17 +93,20 @@ export async function* runTurn(input: TurnInput): AsyncIterable<TurnEvent> {
         confidence: null,
         decision: hardRule,
         modelId,
-        thresholdApplied: false,
         usage: null,
       },
     };
     return;
   }
 
-  const retrieved = await input.retriever.search(input.tenantId, input.messages);
+  // Whatever a search for "hi" returns has nothing to do with the reply, and the
+  // widget would show it as the source.
+  const retrieved: Result<RetrievedChunk[], RetrievalError> = SMALL_TALK.test(question)
+    ? ok([])
+    : await input.retriever.search(input.tenantId, input.messages);
   if (!retrieved.ok) {
-    // Retrieval failing is not the visitor's problem to solve, and answering
-    // without sources is exactly what signal 1 exists to prevent. It degrades
+    // Retrieval failing is not the visitor's problem to solve, and the model
+    // would say the content is missing when it is only out of reach. It degrades
     // into a handoff rather than a 500, which is why `Retriever` returns a
     // Result in the first place.
     const decision: EscalationDecision = {
@@ -123,7 +131,6 @@ export async function* runTurn(input: TurnInput): AsyncIterable<TurnEvent> {
         confidence: null,
         decision,
         modelId,
-        thresholdApplied: false,
         usage: null,
       },
     };
@@ -132,32 +139,15 @@ export async function* runTurn(input: TurnInput): AsyncIterable<TurnEvent> {
 
   const chunks = retrieved.value;
   const chunkIds = chunks.map((chunk) => chunk.id);
+  const best = chunks.reduce<RetrievedChunk | null>(
+    (top, chunk) => (top && top.score >= chunk.score ? top : chunk),
+    null,
+  );
+  const topScore = best?.score ?? null;
+  const scoreKind = best?.scoreKind ?? null;
   // Emitted before the answer so a client can render citations alongside the
   // text as it streams rather than after it finishes.
   yield { type: "sources", chunks };
-
-  // Signal 1.
-  const assessment = assessRetrieval(chunks, input.thresholds);
-  if (assessment.decision.escalate) {
-    yield* handoff(assessment.decision);
-    yield {
-      type: "done",
-      summary: {
-        question,
-        answer: handoffText(assessment.decision),
-        topScore: assessment.topScore,
-        scoreKind: assessment.scoreKind,
-        chunkCount: chunks.length,
-        chunkIds,
-        confidence: null,
-        decision: assessment.decision,
-        modelId,
-        thresholdApplied: assessment.thresholdApplied,
-        usage: null,
-      },
-    };
-    return;
-  }
 
   const generated = await input.generator.stream({
     tenantId: input.tenantId,
@@ -167,26 +157,20 @@ export async function* runTurn(input: TurnInput): AsyncIterable<TurnEvent> {
   });
 
   if (!generated.ok) {
-    const decision: EscalationDecision = {
-      escalate: true,
-      signal: 2,
-      rule: "no_self_report",
-      reason: "The assistant could not answer just now.",
-    };
+    const decision = COULD_NOT_ANSWER;
     yield* handoff(decision);
     yield {
       type: "done",
       summary: {
         question,
         answer: handoffText(decision),
-        topScore: assessment.topScore,
-        scoreKind: assessment.scoreKind,
+        topScore,
+        scoreKind,
         chunkCount: chunks.length,
         chunkIds,
         confidence: null,
         decision,
         modelId,
-        thresholdApplied: assessment.thresholdApplied,
         usage: null,
       },
     };
@@ -222,22 +206,12 @@ export async function* runTurn(input: TurnInput): AsyncIterable<TurnEvent> {
     }
   }
 
-  // A failed stream cannot have produced a trustworthy report even if one
-  // arrived, so it is dropped rather than being allowed to pass signal 2.
-  const reported = checkSelfReport(failed ? null : report, input.thresholds);
+  const reported = checkSelfReport(report, input.thresholds);
   const answered = answer.trim().length > 0;
-  // A confident report with no answer in front of it is not an answer. Let
-  // through, it would be logged as a success while the visitor saw nothing. It
-  // is handled like a generator that failed before speaking.
-  const decision: EscalationDecision =
-    answered || reported.escalate
-      ? reported
-      : {
-          escalate: true,
-          signal: 2,
-          rule: "no_self_report",
-          reason: "The assistant could not answer just now.",
-        };
+  // A half-answer is not an answer, however confident its report. Nor is a
+  // confident report with no text: let through, it would be logged as a success
+  // while the visitor saw nothing.
+  const decision = failed || !(answered || reported.escalate) ? COULD_NOT_ANSWER : reported;
   if (decision.escalate) {
     if (answered) {
       // No canned text here: the visitor already has the model's answer. Adding a
@@ -254,14 +228,13 @@ export async function* runTurn(input: TurnInput): AsyncIterable<TurnEvent> {
     summary: {
       question,
       answer,
-      topScore: assessment.topScore,
-      scoreKind: assessment.scoreKind,
+      topScore,
+      scoreKind,
       chunkCount: chunks.length,
       chunkIds,
       confidence: failed || !answered ? null : (report?.confidence ?? null),
       decision,
       modelId,
-      thresholdApplied: assessment.thresholdApplied,
       usage,
     },
   };

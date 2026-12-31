@@ -1,4 +1,3 @@
-import type { RetrievedChunk, ScoreKind } from "@cf-chat/retrieval";
 import type { EscalationRule, EscalationThresholds } from "@cf-chat/shared";
 import type { SelfReport } from "./types.ts";
 
@@ -65,7 +64,7 @@ const HUMAN_REQUEST_PATTERNS: readonly RegExp[] = [
  * Asking for a person is the only rule. ADR-006 also lists sensitive topics
  * (refund / cancel / legal), removed on 31 December 2026: keywords sent
  * "What is your refund policy?" and "Do you have a tennis court?" to a person
- * even with the answer published. Signals 1 and 2 cover those questions like any
+ * even with the answer published. The model handles those questions like any
  * other. Its last rule, strongly negative sentiment, was never built: it needs
  * either a classifier call, which the same ADR forbids, or a lexicon nobody has
  * chosen.
@@ -83,101 +82,18 @@ export function checkHardRules(message: string): EscalationDecision {
 }
 
 /**
- * What the retrieval gate concluded, plus the inputs ADR-006 says every
- * decision must record. Returned together because the caller needs all of it
- * for the span and the question log, and asking twice would rank the chunks
- * twice.
- */
-export interface RetrievalAssessment {
-  readonly decision: EscalationDecision;
-  /**
-   * False when the top chunk carried no reranker score, so the threshold could
-   * not honestly be applied. That is a misconfigured instance (reranking off),
-   * and it is recorded rather than papered over.
-   */
-  readonly thresholdApplied: boolean;
-  readonly topScore: number | null;
-  readonly scoreKind: ScoreKind | null;
-}
-
-/**
- * Signal 1: the retrieval gate.
- *
- * Nothing retrieved is an escalation. Something retrieved but below the
- * reranker threshold is an escalation. Something retrieved whose score is the
- * fused hybrid number is *not* an escalation on this signal, because that score
- * is rank-derived and comparing it to a fixed threshold would be superstition.
- * Those turns fall through to signal 2, where the model's own self report still
- * catches a groundless answer.
- */
-export function assessRetrieval(
-  chunks: readonly RetrievedChunk[],
-  thresholds: EscalationThresholds,
-): RetrievalAssessment {
-  let best: RetrievedChunk | null = null;
-  for (const chunk of chunks) {
-    if (!best || chunk.score > best.score) {
-      best = chunk;
-    }
-  }
-
-  if (!best) {
-    return {
-      decision: {
-        escalate: true,
-        signal: 1,
-        rule: "no_chunks",
-        reason: "Nothing in the knowledge base matches this question.",
-      },
-      thresholdApplied: false,
-      topScore: null,
-      scoreKind: null,
-    };
-  }
-
-  if (best.scoreKind !== "reranker") {
-    return {
-      decision: NO_ESCALATION,
-      thresholdApplied: false,
-      topScore: best.score,
-      scoreKind: best.scoreKind,
-    };
-  }
-
-  return {
-    decision:
-      best.score < thresholds.retrieval
-        ? {
-            escalate: true,
-            signal: 1,
-            rule: "below_retrieval_threshold",
-            reason: "Nothing in the knowledge base matches this question closely enough.",
-          }
-        : NO_ESCALATION,
-    thresholdApplied: true,
-    topScore: best.score,
-    scoreKind: best.scoreKind,
-  };
-}
-
-/**
  * Signal 2: the model's self report.
  *
- * A missing report is treated as confidence 0, which escalates. ADR-006 says
- * the bias is toward over-escalating, and a model that skipped the tool call is
- * exactly the case where we know least about the answer it just gave.
+ * A missing report does not escalate, unlike in ADR-006. The model skips it on
+ * about a quarter of its answers, so treating that as doubt sent good ones to a
+ * person. A reply that failed or came out empty is `runTurn`'s to catch.
  */
 export function checkSelfReport(
   report: SelfReport | null,
   thresholds: EscalationThresholds,
 ): EscalationDecision {
   if (!report) {
-    return {
-      escalate: true,
-      signal: 2,
-      rule: "no_self_report",
-      reason: "The assistant did not report its confidence, so this is going to a person.",
-    };
+    return NO_ESCALATION;
   }
   if (report.needsHuman) {
     return {
@@ -196,29 +112,4 @@ export function checkSelfReport(
     };
   }
   return NO_ESCALATION;
-}
-
-/**
- * The three signals composed in hot-path order, for callers that have all the
- * inputs at once (the eval harness in step 10, and the tests).
- *
- * The agent does not call this: it evaluates each signal at the point where the
- * input becomes available, so signal 3 can skip retrieval and signal 1 can skip
- * generation.
- */
-export function decideEscalation(input: {
-  readonly message: string;
-  readonly chunks: readonly RetrievedChunk[];
-  readonly report: SelfReport | null;
-  readonly thresholds: EscalationThresholds;
-}): EscalationDecision {
-  const hard = checkHardRules(input.message);
-  if (hard.escalate) {
-    return hard;
-  }
-  const retrieval = assessRetrieval(input.chunks, input.thresholds);
-  if (retrieval.decision.escalate) {
-    return retrieval.decision;
-  }
-  return checkSelfReport(input.report, input.thresholds);
 }

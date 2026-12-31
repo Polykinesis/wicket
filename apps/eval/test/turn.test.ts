@@ -27,21 +27,18 @@ function ask(question: string, score: number, generator = new FixtureGenerator()
 }
 
 describe("runEvalTurn", () => {
-  it("records the answer production would have held back, and that it would have", async () => {
-    const turn = await ask("When does the pool open?", 0.1);
+  it("records what the model wrote, reported and led to", async () => {
+    const sure = await ask("When does the pool open?", 0.9);
+    expect(sure.answer).toContain("7am");
+    expect(sure.selfReport?.confidence).toBe(0.9);
+    expect(sure.decisionAtDefaults).toEqual({ escalate: false });
 
-    expect(turn.answer).toContain("7am");
-    expect(turn.decisionAtDefaults).toMatchObject({
+    const unsure = await ask("When does the pool open?", 0.1);
+    expect(unsure.answer).toContain("7am");
+    expect(unsure.decisionAtDefaults).toMatchObject({
       escalate: true,
-      rule: "below_retrieval_threshold",
+      rule: "below_confidence_threshold",
     });
-  });
-
-  it("agrees with production when nothing escalates", async () => {
-    const turn = await ask("When does the pool open?", 0.9);
-
-    expect(turn.selfReport?.confidence).toBe(0.9);
-    expect(turn.decisionAtDefaults).toEqual({ escalate: false });
   });
 
   it("runs no model for a visitor who asks for a person", async () => {

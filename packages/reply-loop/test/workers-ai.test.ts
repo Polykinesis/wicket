@@ -121,7 +121,7 @@ describe("WorkersAIGenerator", () => {
     expect(await usageOf(unreported)).toEqual([]);
   });
 
-  it("emits no self report when the model skipped the tool call, so signal 2 escalates", async () => {
+  it("emits no self report when the model skipped the tool call", async () => {
     const generator = new WorkersAIGenerator(
       modelEmitting(text("t1", "Probably about two weeks.")),
       "@cf/zai-org/glm-4.7-flash",
@@ -135,9 +135,7 @@ describe("WorkersAIGenerator", () => {
     expect(chunks.some((c) => c.type === "self-report")).toBe(false);
   });
 
-  it("reports malformed tool arguments as an error rather than a silent skip", async () => {
-    // Distinguishable from "did not call the tool": both escalate, but only one
-    // of them means the prompt or the schema needs work.
+  it("counts malformed tool arguments as no report, and keeps the answer", async () => {
     const generator = new WorkersAIGenerator(
       modelEmitting([
         ...text("t1", "Refunds take 14 days."),
@@ -150,11 +148,27 @@ describe("WorkersAIGenerator", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
 
-    const { chunks } = await drain(result.value);
-    expect(chunks.some((c) => c.type === "self-report")).toBe(false);
-    expect(chunks.some((c) => c.type === "error" && c.error.kind === "malformed_output")).toBe(
-      true,
-    );
+    const { chunks, answer } = await drain(result.value);
+    expect(answer).toBe("Refunds take 14 days.");
+    expect(chunks.some((c) => c.type === "self-report" || c.type === "error")).toBe(false);
+  });
+
+  it("says when the output limit cut the answer off", async () => {
+    const chunks: LanguageModelV4StreamPart[] = [
+      { type: "stream-start", warnings: [] },
+      ...text("t1", "Refunds take"),
+      { ...FINISH, finishReason: { unified: "length", raw: "length" } },
+    ];
+    const model = new MockLanguageModelV4({
+      doStream: async () => ({ stream: simulateReadableStream({ chunks }) }),
+    });
+    const result = await new WorkersAIGenerator(model, "m").stream(input);
+    if (!result.ok) throw new Error("did not start");
+
+    expect((await drain(result.value)).chunks.slice(-2)).toEqual([
+      { type: "usage", usage: { inputTokens: 10, outputTokens: 5 } },
+      { type: "error", error: expect.objectContaining({ kind: "cut_off" }) },
+    ]);
   });
 
   it("delivers a mid-stream model error as a chunk, not a throw", async () => {

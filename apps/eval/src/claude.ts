@@ -70,22 +70,13 @@ export class ClaudeGenerator implements Generator {
       finish.reason = message.stop_reason;
       finish.reasoningTokens = message.usage.output_tokens_details?.thinking_tokens ?? null;
 
-      // A report counts only when the model finished it: one cut off by the
-      // output limit can still parse.
+      // Arguments that do not validate count as no report, as for the shipped model.
       const call = message.content.find(
         (block) => block.type === "tool_use" && block.name === REPORT_CONFIDENCE_TOOL,
       );
-      if (call?.type === "tool_use" && message.stop_reason === "tool_use") {
-        const parsed = parseSelfReport(call.input);
-        yield parsed
-          ? { type: "self-report", report: parsed }
-          : {
-              type: "error",
-              error: {
-                kind: "malformed_output",
-                message: "The model reported its confidence in an unusable shape",
-              },
-            };
+      const parsed = call?.type === "tool_use" ? parseSelfReport(call.input) : null;
+      if (parsed) {
+        yield { type: "self-report", report: parsed };
       }
       yield {
         type: "usage",
@@ -94,6 +85,12 @@ export class ClaudeGenerator implements Generator {
           outputTokens: message.usage.output_tokens,
         },
       };
+      if (message.stop_reason === "max_tokens") {
+        yield {
+          type: "error",
+          error: { kind: "cut_off", message: "The model reached its output limit" },
+        };
+      }
     } catch (cause) {
       yield { type: "error", error: toGenerationError(cause) };
     }

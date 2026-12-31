@@ -11,7 +11,7 @@ import type {
 export interface FixtureGeneratorOptions {
   /**
    * What the model "reports" on the next turn. `null` stands in for a model
-   * that skipped the tool call, which is the case signal 2 has to escalate on.
+   * that skipped the tool call.
    */
   readonly report?: SelfReport | null;
   /** Fails before a single chunk, the way bad configuration would. */
@@ -25,8 +25,7 @@ export interface FixtureGeneratorOptions {
 /**
  * Test double for the generator. Deterministic by construction: it answers from
  * the highest-scoring chunk it was given and, unless told otherwise, reports
- * confidence equal to that chunk's score, so escalation tests can drive signal
- * 1 and signal 2 together without any inference call.
+ * confidence equal to that chunk's score.
  *
  * Streams the answer in word-sized deltas rather than one lump, so a consumer
  * that mishandles chunk boundaries fails here rather than in production.

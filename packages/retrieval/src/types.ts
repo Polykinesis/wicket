@@ -11,10 +11,9 @@ export interface ChunkSource {
  *
  * This distinction is load-bearing for ADR-006. AI Search returns two scores: a
  * fused hybrid score, which is rank-derived and so not comparable across
- * queries, and the reranker's cross-encoder score, which is. Signal 1 may only
- * threshold the second. Recording which one arrived means a misconfigured
- * instance (reranking off) degrades into "cannot gate on this" rather than
- * silently gating on a meaningless number.
+ * queries, and the reranker's cross-encoder score, which is. Recording which one
+ * arrived keeps the two apart in the question log, and shows an instance with
+ * reranking off.
  */
 export type ScoreKind = "reranker" | "fused";
 
@@ -26,9 +25,8 @@ export interface RetrievedChunk {
    */
   readonly content: string;
   /**
-   * The reranker cross-encoder score where `scoreKind` is `reranker`, which is
-   * the one ADR-006 thresholds on. Read `scoreKind` before comparing it against
-   * anything.
+   * The reranker cross-encoder score where `scoreKind` is `reranker`. Read
+   * `scoreKind` before comparing it against anything.
    */
   readonly score: number;
   readonly scoreKind: ScoreKind;

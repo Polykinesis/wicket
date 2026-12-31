@@ -19,8 +19,8 @@ import {
  * no local emulation, so hitting it from tests would burn allowance and make
  * results non-deterministic.
  *
- * Scoring is naive term overlap normalised to 0..1, which is enough to exercise
- * the escalation threshold in ADR-006 without pretending to be a reranker.
+ * Scoring is naive term overlap normalised to 0..1, without pretending to be a
+ * reranker.
  */
 export class FixtureRetriever implements Retriever {
   /** Every message window this was searched with, in order, for assertions. */

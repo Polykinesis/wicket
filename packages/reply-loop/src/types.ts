@@ -61,7 +61,8 @@ export type GenerationChunk =
 
 export type GenerationError =
   | { readonly kind: "unavailable"; readonly message: string }
-  | { readonly kind: "malformed_output"; readonly message: string }
+  /** Stopped by the output limit, so the visitor has part of an answer. */
+  | { readonly kind: "cut_off"; readonly message: string }
   | { readonly kind: "rate_limited"; readonly message: string };
 
 /**

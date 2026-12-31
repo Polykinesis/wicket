@@ -100,20 +100,11 @@ async function* toGenerationChunks(stream: AsyncIterable<unknown>): AsyncIterabl
       if (part.toolName !== REPORT_CONFIDENCE_TOOL) {
         continue;
       }
+      // Arguments that do not validate count as no report: the answer in front
+      // of them is still whole.
       const report = parseSelfReport(part.input);
       if (report) {
         yield { type: "self-report", report };
-      } else {
-        // The model called the tool with arguments that do not validate. That
-        // is not the same as not calling it, and the caller escalates either
-        // way, but the message says which happened.
-        yield {
-          type: "error",
-          error: {
-            kind: "malformed_output",
-            message: "The model reported its confidence in an unusable shape",
-          },
-        };
       }
       continue;
     }
@@ -122,6 +113,12 @@ async function* toGenerationChunks(stream: AsyncIterable<unknown>): AsyncIterabl
       const usage = toTokenUsage(part.totalUsage);
       if (usage) {
         yield { type: "usage", usage };
+      }
+      if ("finishReason" in part && part.finishReason === "length") {
+        yield {
+          type: "error",
+          error: { kind: "cut_off", message: "The model reached its output limit" },
+        };
       }
       continue;
     }

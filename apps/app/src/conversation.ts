@@ -432,9 +432,8 @@ function annotate(span: Span, summary: TurnSummary): void {
   }
   if (summary.scoreKind) {
     // Not in ADR-007's list. Added because it is the only way to see that a
-    // tenant's reranking is off, which silently disables signal 1's threshold.
+    // tenant's reranking is off.
     span.setAttribute("retrieval.score_kind", summary.scoreKind);
-    span.setAttribute("retrieval.threshold_applied", summary.thresholdApplied);
   }
   if (summary.confidence !== null) {
     span.setAttribute("model.confidence", summary.confidence);

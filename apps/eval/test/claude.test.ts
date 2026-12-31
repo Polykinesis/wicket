@@ -100,20 +100,17 @@ describe("ClaudeGenerator", () => {
     });
   });
 
-  it("ignores a report cut off by the output limit", async () => {
+  it("says when the output limit cut the answer off", async () => {
     const { chunks, finish } = await generate(reply("max_tokens"));
 
-    expect(chunks.map((c) => c.type)).toEqual(["text-delta", "text-delta", "usage"]);
+    expect(chunks.at(-1)).toMatchObject({ type: "error", error: { kind: "cut_off" } });
     expect(finish.reason).toBe("max_tokens");
   });
 
-  it("says so when the report has the wrong shape", async () => {
+  it("counts a report of the wrong shape as none", async () => {
     const { chunks } = await generate(reply("tool_use", { confidence: "very" }));
 
-    expect(chunks).toContainEqual({
-      type: "error",
-      error: expect.objectContaining({ kind: "malformed_output" }),
-    });
+    expect(chunks.map((c) => c.type)).toEqual(["text-delta", "text-delta", "usage"]);
   });
 
   it("tells a rate limit apart from other failures", async () => {

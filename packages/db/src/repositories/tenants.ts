@@ -50,7 +50,7 @@ export interface ReplySettings {
 /**
  * The tenant's name and escalation thresholds, with the defaults filled in.
  *
- * Null threshold columns mean "never tuned", so the default from `@cf-chat/shared`
+ * A null threshold column means "never tuned", so the default from `@cf-chat/shared`
  * applies and stays changeable in one place rather than being copied into every
  * tenant row at signup. Read once per conversation by the agent and cached in
  * its state, not read per turn.
@@ -59,7 +59,6 @@ export async function findReplySettings(db: Queryable, tenantId: TenantId): Prom
   const rows = await db
     .select({
       name: tenants.name,
-      retrieval: tenants.retrievalThreshold,
       confidence: tenants.confidenceThreshold,
     })
     .from(tenants)
@@ -69,7 +68,6 @@ export async function findReplySettings(db: Queryable, tenantId: TenantId): Prom
   const row = rows[0];
   return {
     thresholds: {
-      retrieval: row?.retrieval ?? DEFAULT_ESCALATION_THRESHOLDS.retrieval,
       confidence: row?.confidence ?? DEFAULT_ESCALATION_THRESHOLDS.confidence,
     },
     tenantName: row?.name ?? null,

@@ -20,26 +20,25 @@ class Outcome(StrEnum):
 WRONG = {Outcome.WRONG_FLAGGED, Outcome.WRONG_SILENT}
 
 # DEFAULT_ESCALATION_THRESHOLDS in packages/shared.
-RETRIEVAL_THRESHOLD = 0.35
 CONFIDENCE_THRESHOLD = 0.6
+COULD_NOT_ANSWER = Decision(escalate=True, signal=2, rule="no_self_report")
 
 
-def decide(turn: Turn, chunks: list[Chunk], retrieval: float = RETRIEVAL_THRESHOLD) -> Decision:
-    """The rule in packages/reply-loop/src/escalation.ts, for replaying a saved turn at
-    another threshold. A test holds it to what the Worker decided on every saved row."""
+def decide(turn: Turn, chunks: list[Chunk], cutoff: float = 0.0) -> Decision:
+    """The rule in packages/reply-loop, for replaying a saved turn with the search cutoff
+    it used to have. A test holds it to what the Worker decided on every saved row."""
     if turn.decision_at_defaults.signal == 3:
         return turn.decision_at_defaults
-    if max(chunk.score for chunk in chunks) < retrieval:
+    if max(chunk.score for chunk in chunks) < cutoff:
         return Decision(escalate=True, signal=1, rule="below_retrieval_threshold")
     report = turn.self_report
-    # A report with no answer beside it is not trusted.
-    if report is None or not turn.answer:
-        return Decision(escalate=True, signal=2, rule="no_self_report")
-    if report.needs_human:
+    if turn.generation_error:
+        return COULD_NOT_ANSWER
+    if report and report.needs_human:
         return Decision(escalate=True, signal=2, rule="model_requested_human")
-    if report.confidence < CONFIDENCE_THRESHOLD:
+    if report and report.confidence < CONFIDENCE_THRESHOLD:
         return Decision(escalate=True, signal=2, rule="below_confidence_threshold")
-    return Decision(escalate=False)
+    return Decision(escalate=False) if (turn.answer or "").strip() else COULD_NOT_ANSWER
 
 
 def outcome(
