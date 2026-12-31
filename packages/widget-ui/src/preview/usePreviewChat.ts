@@ -3,6 +3,8 @@ import { useAgent } from "agents/react";
 import type { UIMessage } from "ai";
 import { useCallback, useMemo, useState } from "react";
 import type { ConnectionView } from "../embed/connection.ts";
+import { mergeHistory, readHistoryMessage } from "../embed/history.ts";
+import { useResend } from "../embed/useResend.ts";
 import { buildTurns, type TurnView } from "../turn.ts";
 
 export interface PreviewChat {
@@ -32,18 +34,37 @@ export function usePreviewChat(name: string, history: UIMessage[]): PreviewChat 
   const agent = useAgent({
     agent: "conversation",
     name,
-    onOpen: () => setConnection("ready"),
+    onOpen: () => {
+      setConnection("ready");
+      resend.onOpen();
+    },
     // Never `refused`: that copy tells a visitor the site owner has not allowed
     // this page, and here the reader is the owner.
-    onClose: () => setConnection("offline"),
+    onClose: () => {
+      setConnection("offline");
+      resend.onClose();
+    },
+    onMessage: (event) => {
+      // Fills in an answer that finished while the connection was down.
+      const saved = readHistoryMessage(event.data);
+      if (saved) {
+        setMessages((shown) => mergeHistory(saved, shown));
+      }
+      resend.onMessage(event.data);
+    },
   });
 
-  const { messages, status, sendMessage } = useAgentChat({
+  const { messages, status, sendMessage, setMessages } = useAgentChat({
     agent,
     getInitialMessages: null,
     messages: history,
+    // `setMessages` only shows what the server already holds, as in the embed.
+    syncMessagesToServer: false,
   });
-  const turns = useMemo(() => buildTurns(messages, status), [messages, status]);
+  // With no message, `sendMessage` sends what is already on screen.
+  const resend = useResend(messages, () => void sendMessage());
+  const shownStatus = resend.waiting ? "submitted" : status;
+  const turns = useMemo(() => buildTurns(messages, shownStatus), [messages, shownStatus]);
   const ask = useCallback((text: string) => void sendMessage({ text }), [sendMessage]);
 
   return useMemo(() => ({ connection, turns, ask }), [connection, turns, ask]);
@@ -51,8 +72,8 @@ export function usePreviewChat(name: string, history: UIMessage[]): PreviewChat 
 
 /**
  * The conversation so far, read before the preview connects so the panel never
- * shows an empty state first. The agent also sends it on connect, for the embed,
- * which has no route to read it from (`embed/history.ts`); this hook ignores that.
+ * shows an empty state first. The agent also sends it on every connect, which is
+ * what the embed relies on and what catches this hook up after a dropped one.
  *
  * Never rejects: the preview works without its history, so failing to read it is
  * worth a line in the console and not an error on the page.

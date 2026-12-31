@@ -11,6 +11,7 @@ import { currentPage } from "./page.ts";
 import type { SessionStore } from "./session.ts";
 import type { TurnstileChallenge } from "./turnstile.ts";
 import { type SocketController, useConnection } from "./useConnection.ts";
+import { useResend } from "./useResend.ts";
 
 export interface WidgetChatOptions {
   readonly siteKey: string;
@@ -102,8 +103,12 @@ export function useWidgetChat(options: WidgetChatOptions): WidgetChat {
     // suspends every render.
     query: async () => ({ k: siteKey, t: sessionRef.current?.token ?? null }),
     queryDeps: [state.session?.token ?? null],
-    onOpen: () => dispatch({ type: "socket_open" }),
+    onOpen: () => {
+      dispatch({ type: "socket_open" });
+      resend.onOpen();
+    },
     onClose: (event) => {
+      resend.onClose();
       // A terminal close is reported through onConnectionError; dispatching
       // both would let `socket_closed` move the step before `gate_refused`
       // is seen.
@@ -117,6 +122,7 @@ export function useWidgetChat(options: WidgetChatOptions): WidgetChat {
       if (saved) {
         setMessagesRef.current?.((shown) => mergeHistory(saved, shown));
       }
+      resend.onMessage(event.data);
     },
   });
   agentRef.current = agent;
@@ -130,7 +136,10 @@ export function useWidgetChat(options: WidgetChatOptions): WidgetChat {
   });
   setMessagesRef.current = setMessages;
 
-  const turns = useMemo(() => buildTurns(messages, status), [messages, status]);
+  // With no message, `sendMessage` sends what is already on screen, page and all.
+  const resend = useResend(messages, () => void sendMessage());
+  const shownStatus = resend.waiting ? "submitted" : status;
+  const turns = useMemo(() => buildTurns(messages, shownStatus), [messages, shownStatus]);
   const page = useMemo(() => currentPage(), []);
 
   const ask = useCallback(
