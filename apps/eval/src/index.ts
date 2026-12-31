@@ -1,13 +1,12 @@
-import Anthropic from "@anthropic-ai/sdk";
-import { type Generator, WorkersAIGenerator } from "@cf-chat/reply-loop";
+import { ClaudeGenerator, type Generator, WorkersAIGenerator } from "@cf-chat/reply-loop";
 import { AISearchIndexer, AISearchRetriever } from "@cf-chat/retrieval";
 import { type TenantId, tenantIdSchema } from "@cf-chat/shared";
 import { createWorkersAI } from "workers-ai-provider";
 import { z } from "zod";
-// The app's own code, not a copy: how much source text reaches the model is part
-// of what is being measured.
+// The app's own code, not a copy: how much source text reaches the model, and how
+// it is called, are part of what is being measured.
+import { claudeThroughGateway } from "../../app/src/claude-client.ts";
 import { boundRetriever } from "../../app/src/reply-window.ts";
-import { ClaudeGenerator } from "./claude.ts";
 import { type Finish, noteFinish } from "./finish.ts";
 import { runEvalTurn } from "./turn.ts";
 
@@ -27,7 +26,7 @@ const documentRequest = z.object({ name: z.string().min(1), content: z.string().
 const statusRequest = z.object({ name: z.string().min(1) });
 const searchRequest = z.object({ messages });
 const turnRequest = z.object({
-  model: z.enum(["shipped", "challenger"]),
+  model: z.enum(["haiku", "glm"]),
   messages,
   chunks: z.array(chunk),
   pageTitle: z.string().nullish(),
@@ -97,7 +96,7 @@ async function search(env: Env, tenantId: TenantId, input: z.infer<typeof search
 }
 
 async function turn(env: Env, tenantId: TenantId, input: z.infer<typeof turnRequest>) {
-  if (input.model === "challenger" && !env.ANTHROPIC_API_KEY) {
+  if (input.model === "haiku" && !env.ANTHROPIC_API_KEY) {
     return Response.json({ error: "Set ANTHROPIC_API_KEY in .dev.vars" }, { status: 503 });
   }
   const finish: Finish = { reason: null, reasoningTokens: null };
@@ -106,7 +105,7 @@ async function turn(env: Env, tenantId: TenantId, input: z.infer<typeof turnRequ
     messages: input.messages,
     chunks: input.chunks,
     pageTitle: input.pageTitle ?? null,
-    generator: input.model === "shipped" ? shipped(env, finish) : challenger(env, finish),
+    generator: input.model === "haiku" ? haiku(env, finish) : glm(env, finish),
   });
   return Response.json({
     ...result,
@@ -115,25 +114,28 @@ async function turn(env: Env, tenantId: TenantId, input: z.infer<typeof turnRequ
   });
 }
 
-/** Built the way `Conversation` builds it in apps/app. */
-function shipped(env: Env, finish: Finish): Generator {
-  // The one difference: no gateway cache, or three repeats would be one answer
-  // three times. Set per request because a gateway created with a cache TTL of 0
-  // still served cached answers.
-  const gateway = { id: env.AI_GATEWAY_ID, skipCache: true };
-  const workersai = createWorkersAI({ binding: env.AI, gateway });
-  const modelId = env.REPLY_MODEL_ID;
-  return new WorkersAIGenerator(noteFinish(workersai(modelId), finish), modelId, {
+// Both are built the way `Conversation` builds them in apps/app, with one
+// difference: no gateway cache, or three repeats would be one answer three times.
+// Set per request because a gateway created with a cache TTL of 0 still served
+// cached answers.
+
+function haiku(env: Env, finish: Finish): Generator {
+  const client = claudeThroughGateway(env.AI, env.AI_GATEWAY_ID, env.ANTHROPIC_API_KEY, {
+    skipCache: true,
+  });
+  return new ClaudeGenerator(client, env.REPLY_MODEL_ID, {
     maxOutputTokens: env.MAX_OUTPUT_TOKENS,
     tenantName: env.EVAL_TENANT_NAME,
+    onFinish: (reason, reasoningTokens) => Object.assign(finish, { reason, reasoningTokens }),
   });
 }
 
-function challenger(env: Env, finish: Finish): Generator {
-  const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
-  return new ClaudeGenerator(client, env.CHALLENGER_MODEL_ID, {
+function glm(env: Env, finish: Finish): Generator {
+  const gateway = { id: env.AI_GATEWAY_ID, skipCache: true };
+  const workersai = createWorkersAI({ binding: env.AI, gateway });
+  const modelId = env.COMPARED_MODEL_ID;
+  return new WorkersAIGenerator(noteFinish(workersai(modelId), finish), modelId, {
     maxOutputTokens: env.MAX_OUTPUT_TOKENS,
     tenantName: env.EVAL_TENANT_NAME,
-    finish,
   });
 }

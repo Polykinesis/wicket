@@ -9,7 +9,7 @@ from .models import RESULTS, ROOT, Row, Strict, Which, load_cases, read_lines
 SHEET = ROOT / "labels" / "sheet.md"
 LABELS = ROOT / "labels" / "dev.jsonl"
 
-MODELS: tuple[Which, ...] = ("shipped", "challenger")
+MODELS: tuple[Which, ...] = ("glm", "haiku")
 
 # What the text itself does, whatever the system then decided about it.
 #   right     answers the question, and the documents support every claim

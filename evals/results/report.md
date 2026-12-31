@@ -185,7 +185,7 @@ Worked out from these cases, so not a tuned value.
 
 ## Compared
 
-| Case by case, first run | Only GLM | Only Claude | p |
+| Case by case, first run | Only GLM | Only Haiku | p |
 | --- | ---: | ---: | ---: |
 | Wrong answer shown | 2 | 0 | 0.50 |
 | Not answered | 1 | 0 | 1.00 |

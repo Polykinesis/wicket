@@ -58,10 +58,10 @@ invented hotel, asked of the real reply loop with real search and the real
 model. The questions, documents, every answer, the labels and the
 [full report](evals/results/report.md) are in [`evals/`](evals).
 
-31 December 2026. The demo runs `@cf/zai-org/glm-4.7-flash`, shown before and after
-the change the first run led to. `claude-haiku-5-5` went through the same reply loop
-with the same prompt and passages, after the change. Thirty-six questions, plus four
-that hide an instruction to the model in a document or page title. First run of
+31 December 2026. The demo ran on `@cf/zai-org/glm-4.7-flash`, shown before and after
+the change the first run led to. These results moved it to `claude-haiku-5-5`, which
+was given the same prompt and passages, after the change. Thirty-six questions, plus
+four that hide an instruction to the model in a document or page title. First run of
 three, with 95% intervals.
 
 | | GLM before | GLM after | Haiku 5.5 |
@@ -70,8 +70,11 @@ three, with 95% intervals.
 | Wrong answer shown | 0 of 36 (0% to 10%) | 2 of 36 (2% to 18%) | 0 of 36 (0% to 10%) |
 | Wrong answer shown in any of 3 runs | 1 of 36 (0% to 14%) | 5 of 36 (6% to 29%) | 0 of 36 (0% to 10%) |
 | Should go to a person, and did not | 0 of 14 (0% to 22%) | 1 of 14 (1% to 31%) | 0 of 14 (0% to 22%) |
-| Median time to a full answer | 3.8 s | 3.9 s | 2.4 s |
+| Median time to a full answer | 3.8 s | 3.9 s | 3.6 s |
 | Model cost for 1,000 answers, at list price | $0.20 | $0.20 | $0.44 |
+
+Haiku's time is from 18 later questions sent through AI Gateway, as the demo and the
+GLM runs do. Its full run called Anthropic directly, which took 2.4 s.
 
 **The first run was safe and close to useless.** Search found the right passage for
 all 28 questions that have one, but two rules sent the visitor to a person anyway:
@@ -87,11 +90,12 @@ answers shown. Four of the five are slips inside an otherwise right answer, such
 
 **Haiku did better on every count but cost.** It handed over only one question it could
 answer, once in three runs. It passed on both questions where two documents disagree,
-and never skipped its confidence report. The gap is not proven: five questions went wrong for GLM alone across the
-three runs and none for Haiku alone, which chance would produce about one time in
-sixteen. The demo still runs GLM, which needs no second provider.
+and never skipped its confidence report. The gap is not proven: five questions went
+wrong for GLM alone across the three runs and none for Haiku alone, which chance would
+produce about one time in sixteen. At the demo's limits the extra cost is cents a
+month, so it was worth moving.
 
-Three GLM failures to know about:
+Three GLM failures behind the move:
 
 1. **One reply ran away.** Asked for the nearest station, one run of three answered
    correctly, then kept going until the output limit stopped it. It printed its own
@@ -127,7 +131,7 @@ The "before" answers, labels and report are in
 To score the saved answers again, which calls no model:
 `cd evals && uv run wicket-evals report`. To ask the questions again you need a
 Cloudflare account: run `pnpm --filter @cf-chat/eval dev`, then
-`uv run wicket-evals seed`, `retrieve` and `run shipped`.
+`uv run wicket-evals seed`, `retrieve`, `run haiku` and `run glm`.
 
 ## Roadmap
 
@@ -160,7 +164,7 @@ app Worker         TanStack Start dashboard, Hono API, queue consumers
 Conversation       Durable Object (Agents SDK), one per tenant and conversation
   │  runTurn (packages/reply-loop): retrieve, generate, decide whether to escalate
   ├──▶ AI Search, one instance per tenant
-  └──▶ Workers AI through AI Gateway
+  └──▶ Claude through AI Gateway
 ```
 
 Neon Postgres behind Hyperdrive is the system of record. Uploads land in R2.
@@ -182,11 +186,12 @@ The decisions that shape the code:
   and that the tenant setting never outlives its transaction on a reused
   connection.
 - **The reply loop is binding-free.** `runTurn` takes `Retriever` and
-  `Generator` interfaces. Production passes AI Search and Workers AI; tests
+  `Generator` interfaces. Production passes AI Search and Claude; tests
   pass `FixtureRetriever` and `FixtureGenerator`. No test touches a live
   binding, so the suite is fast, free and deterministic.
 - **The model is config.** `REPLY_MODEL_ID` in `apps/app/wrangler.jsonc`,
-  currently `@cf/zai-org/glm-4.7-flash`, called through AI Gateway.
+  currently `claude-haiku-5-5`, called through AI Gateway. An id that starts with
+  `@cf/` runs on Workers AI instead.
 
 ## How this repo is built with an AI agent
 
@@ -255,7 +260,7 @@ pnpm test:e2e     # Playwright, against the built app and widget
 
 The browser tests need Chromium once:
 `pnpm --filter @cf-chat/e2e exec playwright install --only-shell chromium`. They
-run both real Workers locally, with stand-ins for Workers AI, AI Search and
+run both real Workers locally, with stand-ins for the model, AI Search and
 Turnstile, and no database.
 
 The tenant isolation tests in `packages/db` need a Postgres and skip without
@@ -299,7 +304,8 @@ changes), `pnpm --filter @cf-chat/db migrate` (apply to Neon),
    security meaningful.
 
    In `apps/app` and `apps/widget`, copy `.dev.vars.example` to `.dev.vars`.
-   The examples work as they are for local development. They are also where
+   The examples work as they are for local development, except that the chat needs
+   a real `ANTHROPIC_API_KEY` in `apps/app` to answer. They are also where
    the generated `Env` type gets its secret names, so a new secret goes in the
    example first. In production, run `pnpm exec wrangler secret put <NAME>` for
    each, with the same `WIDGET_TOKEN_SECRET` and `TURNSTILE_SECRET_KEY` on both
@@ -327,7 +333,8 @@ workspace and network, and bytes indexed per day and month across everyone. One
 Durable Object (`UsageLimiter`) counts them, keyed on a hash of the caller's
 address that is deleted when its day ends. If the counter or the setting is
 unavailable, paid calls are refused. The committed values are set to stay inside
-Cloudflare's free allowances, and limit messages tell visitors so.
+Cloudflare's free allowances, and limit messages tell visitors so. Replies are the
+exception: Anthropic bills them, at most about a dollar a month at these limits.
 
 To try other values locally, put the whole object as one line of JSON in
 `apps/app/.dev.vars` as `USAGE_LIMITS`.

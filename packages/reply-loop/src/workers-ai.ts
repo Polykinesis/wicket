@@ -18,7 +18,8 @@ export interface WorkersAIGeneratorOptions {
 }
 
 /**
- * The production generator.
+ * For models on Workers AI. The demo ran on one until 31 December 2026, and the
+ * evals still compare with it.
  *
  * Takes a constructed AI SDK model rather than the `Ai` binding, which is what
  * keeps this package free of workers types and testable against a mock model.

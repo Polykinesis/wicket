@@ -199,7 +199,7 @@ def failures(rows: list[Scored]) -> list[str]:
 
 def comparison(scored: list[Scored]) -> list[str]:
     lines = [
-        "| Case by case, first run | Only GLM | Only Claude | p |",
+        "| Case by case, first run | Only GLM | Only Haiku | p |",
         "| --- | ---: | ---: | ---: |",
     ]
     for title, test in [("Wrong answer shown", is_wrong), ("Not answered", is_needless)]:

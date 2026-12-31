@@ -187,6 +187,7 @@ function appConfig() {
       SESSION_SECRET: LOCAL_ONLY_SESSION_SECRET,
       WIDGET_TOKEN_SECRET: LOCAL_ONLY_WIDGET_SECRET,
       TURNSTILE_SECRET_KEY: "unused",
+      ANTHROPIC_API_KEY: "unused",
       TURNSTILE_SITE_KEY,
       // Every test asks from one address, which the demo's own limits would stop.
       USAGE_LIMITS: {

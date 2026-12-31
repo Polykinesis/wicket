@@ -107,7 +107,7 @@ def main() -> None:
     commands = parser.add_subparsers(dest="command", required=True)
     for name in ("seed", "retrieve", "sheet", "report"):
         commands.add_parser(name)
-    commands.add_parser("run").add_argument("model", choices=["shipped", "challenger"])
+    commands.add_parser("run").add_argument("model", choices=["haiku", "glm"])
     args = parser.parse_args()
 
     match args.command:

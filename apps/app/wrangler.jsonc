@@ -16,14 +16,12 @@
   // id is here for the same reason, and because AI Gateway is where spend
   // limits and per-tenant metadata live.
   //
-  // Kimi K2.5 was deprecated on 30 May 2026 and aliased to K2.6. Rather than
-  // follow that alias up to K2.6's price, the PoC runs on GLM-4.7-Flash: 16x
-  // cheaper on input and 10x on output, still function calling, which the
-  // report_confidence tool needs. Swapping this line is the whole change; the
-  // eval set in build step 10 is what should settle it properly.
-  // See the ADR-005 amendment.
+  // Claude Haiku 5.5, chosen on the evals (README, 31 December 2026):
+  // it answered more and got less wrong than GLM-4.7-Flash, for about twice the
+  // cost. Needs the ANTHROPIC_API_KEY secret. An id starting `@cf/` runs on
+  // Workers AI instead, so changing this line back is the whole rollback.
   "vars": {
-    "REPLY_MODEL_ID": "@cf/zai-org/glm-4.7-flash",
+    "REPLY_MODEL_ID": "claude-haiku-5-5",
     "AI_GATEWAY_ID": "default",
     // The platform's Turnstile widget. Public by design (it ships in every
     // embed), so a var rather than a secret; the paired secret lives in the
@@ -44,7 +42,8 @@
     // Set to stay inside Cloudflare's monthly free allowances: 30 replies a day
     // is at most 930 of AI Search's 1,000 free queries, and 4 MB of text is at
     // most about 4 million of its 5 million free ingestion tokens before chunk
-    // overlap. Raising either one means the demo can cost money.
+    // overlap. Raising either one means the demo can cost more. Replies are
+    // billed by Anthropic: at these limits, at most about a dollar a month.
     "USAGE_LIMITS": {
       "signups": { "perClientPerDay": 2, "perDay": 50 },
       "uploads": {

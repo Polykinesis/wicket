@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@ai-sdk/provider-utils": "5.0.36",
+    "@anthropic-ai/sdk": "1.25.0",
     "@cf-chat/retrieval": "workspace:*",
     "@cf-chat/shared": "workspace:*",
     "ai": "7.0.93",

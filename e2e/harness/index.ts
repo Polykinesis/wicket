@@ -12,7 +12,7 @@ import {
 
 /**
  * Everything around the two real Workers: the front door that routes by host
- * name, the customer's website, and stand-ins for Workers AI and AI Search.
+ * name, the customer's website, and stand-ins for the model and AI Search.
  */
 interface HarnessEnv {
   readonly APP: Fetcher;
@@ -71,63 +71,96 @@ function customerPage(pathname: string): Response {
   );
 }
 
-interface ModelInput {
-  readonly messages: ReadonlyArray<{ readonly role: string; readonly content: unknown }>;
+interface GatewayRequest {
+  readonly query: {
+    readonly messages: ReadonlyArray<{ readonly role: string; readonly content: unknown }>;
+  };
 }
 
-/**
- * Stands in for the Workers AI binding: a confident answer that says how many
- * questions it was shown, so a test can tell whether the server remembered the
- * conversation. A question containing "slowly" is answered in pieces over a few
- * seconds, which leaves time to interrupt it.
- */
+/** Stands in for the AI binding, whose gateway carries the calls to Claude. */
 export class Ai extends WorkerEntrypoint {
-  async run(_model: string, { messages }: ModelInput): Promise<ReadableStream> {
-    const asked = messages.filter((message) => message.role === "user");
-    const pause = JSON.stringify(asked.at(-1)?.content ?? "").includes("slowly") ? 900 : 0;
-    const parts = [
-      chunk({ role: "assistant", content: "The Team plan costs " }),
-      chunk({ content: "12 pounds. " }),
-      chunk({ content: `Questions remembered: ${asked.length}.` }),
-      chunk({
-        tool_calls: [
-          {
-            index: 0,
-            id: "call",
-            type: "function",
-            function: {
-              name: "report_confidence",
-              arguments: JSON.stringify({ confidence: 0.95, needs_human: false }),
-            },
-          },
-        ],
-      }),
-      chunk({}, "tool_calls"),
-    ];
-
-    const { readable, writable } = new IdentityTransformStream();
-    this.ctx.waitUntil(
-      (async () => {
-        const writer = writable.getWriter();
-        const encoder = new TextEncoder();
-        for (const part of parts) {
-          await writer.write(encoder.encode(`data: ${JSON.stringify(part)}\n\n`));
-          await scheduler.wait(pause);
-        }
-        await writer.write(encoder.encode("data: [DONE]\n\n"));
-        await writer.close();
-      })(),
-    );
-    return readable;
+  gateway(_id: string): RpcTarget {
+    return new Gateway((work) => this.ctx.waitUntil(work));
   }
 }
 
-function chunk(delta: unknown, finishReason: string | null = null) {
-  return {
-    id: "e2e",
-    object: "chat.completion.chunk",
-    choices: [{ index: 0, delta, finish_reason: finishReason }],
-  };
+/**
+ * A confident answer that says how many questions it was shown, so a test can
+ * tell whether the server remembered the conversation. A question containing
+ * "slowly" is answered in pieces over a few seconds, which leaves time to
+ * interrupt it.
+ */
+class Gateway extends RpcTarget {
+  readonly #waitUntil: (work: Promise<unknown>) => void;
+
+  constructor(waitUntil: (work: Promise<unknown>) => void) {
+    super();
+    this.#waitUntil = waitUntil;
+  }
+
+  async run({ query }: GatewayRequest): Promise<Response> {
+    const asked = query.messages.filter((message) => message.role === "user");
+    const pause = JSON.stringify(asked.at(-1)?.content ?? "").includes("slowly") ? 900 : 0;
+    const report = JSON.stringify({ confidence: 0.95, needs_human: false });
+    const events = [
+      {
+        type: "message_start",
+        message: {
+          id: "e2e",
+          type: "message",
+          role: "assistant",
+          model: "e2e",
+          content: [],
+          stop_reason: null,
+          stop_sequence: null,
+          usage: { input_tokens: 1, output_tokens: 1 },
+        },
+      },
+      { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+      text("The Team plan costs "),
+      text("12 pounds. "),
+      text(`Questions remembered: ${asked.length}.`),
+      { type: "content_block_stop", index: 0 },
+      {
+        type: "content_block_start",
+        index: 1,
+        content_block: { type: "tool_use", id: "call", name: "report_confidence", input: {} },
+      },
+      {
+        type: "content_block_delta",
+        index: 1,
+        delta: { type: "input_json_delta", partial_json: report },
+      },
+      { type: "content_block_stop", index: 1 },
+      {
+        type: "message_delta",
+        delta: { stop_reason: "tool_use", stop_sequence: null },
+        usage: { output_tokens: 2 },
+      },
+      { type: "message_stop" },
+    ];
+
+    const { readable, writable } = new IdentityTransformStream();
+    this.#waitUntil(
+      (async () => {
+        const writer = writable.getWriter();
+        const encoder = new TextEncoder();
+        for (const event of events) {
+          const data = JSON.stringify(event);
+          await writer.write(encoder.encode(`event: ${event.type}\ndata: ${data}\n\n`));
+          if (event.type === "content_block_delta") {
+            await scheduler.wait(pause);
+          }
+        }
+        await writer.close();
+      })(),
+    );
+    return new Response(readable, { headers: { "content-type": "text/event-stream" } });
+  }
+}
+
+function text(piece: string) {
+  return { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: piece } };
 }
 
 /** Stands in for the AI Search namespace. One passage, well above the threshold. */

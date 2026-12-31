@@ -1,9 +1,8 @@
 import Anthropic from "@anthropic-ai/sdk";
-import type { GenerationChunk } from "@cf-chat/reply-loop";
 import { unsafeTenantId } from "@cf-chat/shared";
 import { describe, expect, it } from "vitest";
 import { ClaudeGenerator } from "../src/claude.ts";
-import type { Finish } from "../src/finish.ts";
+import type { GenerationChunk } from "../src/types.ts";
 
 const report = { confidence: 0.9, needs_human: false, reason: "" };
 
@@ -59,11 +58,13 @@ async function generate(response: Response) {
       return response;
     },
   });
-  const finish: Finish = { reason: null, reasoningTokens: null };
+  let stopped: string | null = null;
   const generator = new ClaudeGenerator(client, "claude-test", {
     tenantName: "Larkmoor House",
     maxOutputTokens: 1000,
-    finish,
+    onFinish: (reason) => {
+      stopped = reason;
+    },
   });
   const started = await generator.stream({
     tenantId: unsafeTenantId("0e7a1000-0000-4000-8000-000000000001"),
@@ -73,12 +74,12 @@ async function generate(response: Response) {
   if (!started.ok) throw new Error(started.error.message);
   const chunks: GenerationChunk[] = [];
   for await (const chunk of started.value) chunks.push(chunk);
-  return { chunks, finish, request: sent[0] };
+  return { chunks, stopped, request: sent[0] };
 }
 
 describe("ClaudeGenerator", () => {
   it("streams the text, the report and the usage", async () => {
-    const { chunks, finish } = await generate(reply("tool_use"));
+    const { chunks, stopped } = await generate(reply("tool_use"));
 
     expect(chunks).toEqual([
       { type: "text-delta", text: "From " },
@@ -86,10 +87,10 @@ describe("ClaudeGenerator", () => {
       { type: "self-report", report: expect.objectContaining({ confidence: 0.9 }) },
       { type: "usage", usage: { inputTokens: 120, outputTokens: 42 } },
     ]);
-    expect(finish.reason).toBe("tool_use");
+    expect(stopped).toBe("tool_use");
   });
 
-  it("sends the shipped prompt, tool and output limit", async () => {
+  it("sends the prompt, the tool and the output limit", async () => {
     const { request } = await generate(reply("tool_use"));
 
     expect(request).toMatchObject({
@@ -100,11 +101,13 @@ describe("ClaudeGenerator", () => {
     });
   });
 
-  it("says when the output limit cut the answer off", async () => {
-    const { chunks, finish } = await generate(reply("max_tokens"));
+  it("says when the output limit or a refusal cut the answer off", async () => {
+    for (const reason of ["max_tokens", "refusal"]) {
+      const { chunks, stopped } = await generate(reply(reason));
 
-    expect(chunks.at(-1)).toMatchObject({ type: "error", error: { kind: "cut_off" } });
-    expect(finish.reason).toBe("max_tokens");
+      expect(chunks.at(-1)).toMatchObject({ type: "error", error: { kind: "cut_off" } });
+      expect(stopped).toBe(reason);
+    }
   });
 
   it("counts a report of the wrong shape as none", async () => {

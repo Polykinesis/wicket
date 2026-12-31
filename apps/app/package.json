@@ -14,6 +14,7 @@
     "generate-routes": "tsr generate"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.25.0",
     "@cf-chat/db": "workspace:*",
     "@cf-chat/reply-loop": "workspace:*",
     "@cf-chat/retrieval": "workspace:*",

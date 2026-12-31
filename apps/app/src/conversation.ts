@@ -1,7 +1,9 @@
 import { env, tracing } from "cloudflare:workers";
 import { findReplySettings, type ReplySettings } from "@cf-chat/db";
 import {
+  ClaudeGenerator,
   type EscalationDecision,
+  type Generator,
   type GeneratorMessage,
   runTurn,
   type TurnSummary,
@@ -26,6 +28,7 @@ import { createWorkersAI } from "workers-ai-provider";
 import { USAGE_CLIENT_HEADER, USAGE_SESSION_HEADER, VISITOR_ID_HEADER } from "./agent-auth.ts";
 import { sendAnalytics } from "./analytics.ts";
 import { withDb } from "./api/db.ts";
+import { claudeThroughGateway } from "./claude-client.ts";
 import { readPageTitle } from "./page-context.ts";
 import { resolveReplySettings } from "./reply-settings.ts";
 import { boundMessages, boundRetriever } from "./reply-window.ts";
@@ -309,18 +312,18 @@ export class Conversation extends AIChatAgent<Cloudflare.Env, ConversationState>
   /**
    * Model id and gateway are config, never literals (ADR-005). Both are vars in
    * `wrangler.jsonc`, so a missing one is a deploy-time mistake rather than a
-   * silent fallback to something nobody chose.
+   * silent fallback to something nobody chose. The id also says whose model it
+   * is: those on Workers AI start with `@cf/`.
    */
-  #generator(limits: UsageLimits["replies"], tenantName: string | null): WorkersAIGenerator {
-    const workersai = createWorkersAI({
-      binding: env.AI,
-      gateway: { id: env.AI_GATEWAY_ID },
-    });
-    const modelId = env.REPLY_MODEL_ID;
-    return new WorkersAIGenerator(workersai(modelId), modelId, {
-      maxOutputTokens: limits.maxOutputTokens,
-      tenantName,
-    });
+  #generator(limits: UsageLimits["replies"], tenantName: string | null): Generator {
+    const modelId: string = env.REPLY_MODEL_ID;
+    const options = { maxOutputTokens: limits.maxOutputTokens, tenantName };
+    if (modelId.startsWith("@cf/")) {
+      const workersai = createWorkersAI({ binding: env.AI, gateway: { id: env.AI_GATEWAY_ID } });
+      return new WorkersAIGenerator(workersai(modelId), modelId, options);
+    }
+    const client = claudeThroughGateway(env.AI, env.AI_GATEWAY_ID, env.ANTHROPIC_API_KEY);
+    return new ClaudeGenerator(client, modelId, options);
   }
 
   async #record(

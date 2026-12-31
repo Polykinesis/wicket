@@ -14,12 +14,12 @@
   "vars": {
     // Must match apps/app/wrangler.jsonc, or the evals measure something that
     // does not ship. test/config.test.ts fails when they differ.
-    "REPLY_MODEL_ID": "@cf/zai-org/glm-4.7-flash",
+    "REPLY_MODEL_ID": "claude-haiku-5-5",
     "MAX_OUTPUT_TOKENS": 1000,
     "MAX_SOURCE_CHARS": 16000,
 
-    // The model it is compared with. Evals only, on fictional text.
-    "CHALLENGER_MODEL_ID": "claude-haiku-5-5",
+    // The model it is compared with, which the demo ran on before.
+    "COMPARED_MODEL_ID": "@cf/zai-org/glm-4.7-flash",
 
     // Its own gateway and namespace, so evals never mix with the demo's logs or
     // content.

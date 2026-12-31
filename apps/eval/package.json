@@ -9,7 +9,6 @@
     "cf-typegen": "WRANGLER_SEND_METRICS=false wrangler types --env-file .dev.vars.example"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "1.25.0",
     "@cf-chat/reply-loop": "workspace:*",
     "@cf-chat/retrieval": "workspace:*",
     "@cf-chat/shared": "workspace:*",

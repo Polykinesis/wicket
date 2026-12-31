@@ -12,7 +12,7 @@ CORPUS = ROOT / "corpus"
 CASES = ROOT / "cases" / "dev.yaml"
 RESULTS = ROOT / "results"
 
-Which = Literal["shipped", "challenger"]
+Which = Literal["glm", "haiku"]
 
 
 class Strict(BaseModel):

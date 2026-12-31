@@ -1,28 +1,23 @@
 import Anthropic from "@anthropic-ai/sdk";
-import {
-  buildSystemPrompt,
-  type GenerationChunk,
-  type GenerationError,
-  type GenerationInput,
-  type Generator,
-  parseSelfReport,
-  REPORT_CONFIDENCE_TOOL,
-  replyTools,
-} from "@cf-chat/reply-loop";
 import { ok, type Result } from "@cf-chat/shared";
 import { asSchema } from "ai";
-import type { Finish } from "./finish.ts";
+import { parseSelfReport, REPORT_CONFIDENCE_TOOL, replyTools } from "./output.ts";
+import { buildSystemPrompt } from "./prompt.ts";
+import type { GenerationChunk, GenerationError, GenerationInput, Generator } from "./types.ts";
 
 export interface ClaudeGeneratorOptions {
-  readonly tenantName: string;
+  /** Null when it could not be read. The prompt then says "this company". */
+  readonly tenantName: string | null;
   readonly maxOutputTokens: number;
-  readonly finish: Finish;
+  /** Why the model stopped, for the evals. `Generator` does not say. */
+  readonly onFinish?: (reason: string | null, reasoningTokens: number | null) => void;
 }
 
 /**
- * The challenger, behind the same seam as the model that ships: same prompt,
- * tool, schema and output limit. No thinking or effort setting is sent, so it
- * runs at the API's defaults, as the shipped model does at its provider's.
+ * The generator the demo runs on. Takes a constructed client, so this package
+ * needs neither a key nor a binding: `apps/app` builds one that goes through AI
+ * Gateway. No thinking or effort setting is sent, so the model runs at the API's
+ * defaults, which is how the evals measured it.
  */
 export class ClaudeGenerator implements Generator {
   readonly modelId: string;
@@ -42,7 +37,7 @@ export class ClaudeGenerator implements Generator {
   }
 
   async *#chunks(input: GenerationInput): AsyncIterable<GenerationChunk> {
-    const { finish, maxOutputTokens, tenantName } = this.#options;
+    const { maxOutputTokens, onFinish, tenantName } = this.#options;
     const report = replyTools[REPORT_CONFIDENCE_TOOL];
     try {
       const stream = this.#client.messages.stream({
@@ -67,10 +62,10 @@ export class ClaudeGenerator implements Generator {
       }
 
       const message = await stream.finalMessage();
-      finish.reason = message.stop_reason;
-      finish.reasoningTokens = message.usage.output_tokens_details?.thinking_tokens ?? null;
+      onFinish?.(message.stop_reason, message.usage.output_tokens_details?.thinking_tokens ?? null);
 
-      // Arguments that do not validate count as no report, as for the shipped model.
+      // Arguments that do not validate count as no report: the answer in front of
+      // them is still whole.
       const call = message.content.find(
         (block) => block.type === "tool_use" && block.name === REPORT_CONFIDENCE_TOOL,
       );
@@ -90,6 +85,10 @@ export class ClaudeGenerator implements Generator {
           type: "error",
           error: { kind: "cut_off", message: "The model reached its output limit" },
         };
+      }
+      if (message.stop_reason === "refusal") {
+        // It can arrive part way through, with text already on screen.
+        yield { type: "error", error: { kind: "cut_off", message: "The model declined" } };
       }
     } catch (cause) {
       yield { type: "error", error: toGenerationError(cause) };

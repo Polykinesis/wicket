@@ -61,12 +61,12 @@ export type GenerationChunk =
 
 export type GenerationError =
   | { readonly kind: "unavailable"; readonly message: string }
-  /** Stopped by the output limit, so the visitor has part of an answer. */
+  /** Stopped early by the output limit or a refusal, so there may be part of an answer. */
   | { readonly kind: "cut_off"; readonly message: string }
   | { readonly kind: "rate_limited"; readonly message: string };
 
 /**
- * The seam in front of Workers AI / AI Gateway. `modelId` is carried as data
+ * The seam in front of the model. `modelId` is carried as data
  * because ADR-005 requires the model id to be config, never hardcoded in the
  * loop.
  *

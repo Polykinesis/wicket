@@ -35,6 +35,9 @@ importers:
 
   apps/app:
     dependencies:
+      '@anthropic-ai/sdk':
+        specifier: 1.25.0
+        version: 1.25.0(zod@4.5.4)
       '@cf-chat/db':
         specifier: workspace:*
         version: link:../../packages/db
@@ -114,9 +117,6 @@ importers:
 
   apps/eval:
     dependencies:
-      '@anthropic-ai/sdk':
-        specifier: 1.25.0
-        version: 1.25.0(zod@4.5.4)
       '@cf-chat/reply-loop':
         specifier: workspace:*
         version: link:../../packages/reply-loop
@@ -204,6 +204,9 @@ importers:
       '@ai-sdk/provider-utils':
         specifier: 5.0.36
         version: 5.0.36(zod@4.5.4)
+      '@anthropic-ai/sdk':
+        specifier: 1.25.0
+        version: 1.25.0(zod@4.5.4)
       '@cf-chat/retrieval':
         specifier: workspace:*
         version: link:../retrieval
