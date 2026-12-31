@@ -1,3 +1,4 @@
+export * from "./client-key.ts";
 export * from "./encoding.ts";
 export * from "./errors.ts";
 export * from "./ids.ts";
@@ -7,5 +8,6 @@ export * from "./result.ts";
 export * from "./schemas.ts";
 export * from "./session.ts";
 export * from "./sources.ts";
+export * from "./turnstile.ts";
 export * from "./visitor.ts";
 export * from "./widget.ts";

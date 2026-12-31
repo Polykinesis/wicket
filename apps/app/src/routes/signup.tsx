@@ -1,6 +1,7 @@
+import { ScriptTurnstile } from "@cf-chat/widget-ui/turnstile";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { type FormEvent, useState } from "react";
-import { ApiError, apiFetch } from "../api-client.ts";
+import { type FormEvent, useRef, useState } from "react";
+import { ApiError, apiFetch, type ChallengeResponse } from "../api-client.ts";
 
 export const Route = createFileRoute("/signup")({ component: Signup });
 
@@ -8,6 +9,7 @@ function Signup() {
   const navigate = useNavigate();
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const challenge = useRef<HTMLDivElement>(null);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -16,6 +18,13 @@ function Signup() {
 
     const form = new FormData(event.currentTarget);
     try {
+      if (!challenge.current) {
+        throw new Error("The challenge container is not mounted");
+      }
+      // Solved per submit, not on page load: a token is single use and expires,
+      // so one from an earlier attempt would be refused. Usually invisible.
+      const { turnstileSiteKey } = await apiFetch<ChallengeResponse>("/api/auth/challenge");
+      const turnstileToken = await new ScriptTurnstile().solve(turnstileSiteKey, challenge.current);
       await apiFetch("/api/auth/signup", {
         method: "POST",
         body: JSON.stringify({
@@ -23,6 +32,7 @@ function Signup() {
           email: form.get("email"),
           password: form.get("password"),
           tenantName: form.get("tenantName"),
+          turnstileToken,
         }),
       });
       await navigate({ to: "/dashboard" });
@@ -60,6 +70,7 @@ function Signup() {
           Workspace name
           <input name="tenantName" required />
         </label>
+        <div ref={challenge} />
         {error ? <p className="error">{error}</p> : null}
         <button type="submit" disabled={pending}>
           {pending ? "Creating..." : "Create workspace"}

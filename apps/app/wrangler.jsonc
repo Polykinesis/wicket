@@ -29,9 +29,41 @@
     // embed), so a var rather than a secret; the paired secret lives in the
     // widget Worker's TURNSTILE_SECRET_KEY. Tenants never bring their own:
     // siteverify needs the secret that pairs with the site key, and that
-    // secret is ours. This value is Cloudflare's documented always-passes
-    // test key; production deploys override it with the real widget's key.
-    "TURNSTILE_SITE_KEY": "1x00000000000000000000AA"
+    // secret is ours. The signup page uses the same widget, so this Worker
+    // holds TURNSTILE_SECRET_KEY as well. This is the real widget's public key;
+    // `.dev.vars` overrides it with Cloudflare's always-passes test key, which
+    // the local test secret needs. Each widget site stores the key it was
+    // created with, so changing this does not update existing ones.
+    "TURNSTILE_SITE_KEY": "0x4AAAAAAHKxOjEairTvue7o",
+
+    // What the public demo may use (src/usage.ts). `perClient` counts one
+    // network, by hashed address; `perDay` and the indexing totals are shared
+    // by everyone and are what bounds the bill. Days and months are UTC.
+    // A missing or misspelt limit refuses paid calls rather than uncapping them.
+    //
+    // Set to stay inside Cloudflare's monthly free allowances: 30 replies a day
+    // is at most 930 of AI Search's 1,000 free queries, and 4 MB of text is at
+    // most about 4 million of its 5 million free ingestion tokens before chunk
+    // overlap. Raising either one means the demo can cost money.
+    "USAGE_LIMITS": {
+      "signups": { "perClientPerDay": 2, "perDay": 50 },
+      "uploads": {
+        "perClientPerDay": 3,
+        "perWorkspacePerDay": 3,
+        "extensions": [".md", ".markdown", ".txt"],
+        "maxFileBytes": 512000
+      },
+      "indexing": { "bytesPerDay": 2000000, "bytesPerMonth": 4000000 },
+      "replies": {
+        "perSessionPerDay": 10,
+        "perClientPerDay": 10,
+        "perDay": 30,
+        "maxQuestionChars": 2000,
+        "maxHistoryChars": 6000,
+        "maxSourceChars": 16000,
+        "maxOutputTokens": 1000
+      }
+    }
   },
 
   "kv_namespaces": [
@@ -48,6 +80,11 @@
       {
         "name": "CONVERSATION",
         "class_name": "Conversation"
+      },
+      {
+        // One object counts usage for the whole demo (src/usage-limiter.ts).
+        "name": "USAGE",
+        "class_name": "UsageLimiter"
       }
     ]
   },
@@ -59,6 +96,10 @@
     {
       "tag": "v1",
       "new_sqlite_classes": ["Conversation"]
+    },
+    {
+      "tag": "v2",
+      "new_sqlite_classes": ["UsageLimiter"]
     }
   ],
 

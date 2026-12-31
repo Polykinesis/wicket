@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import handler, { createServerEntry } from "@tanstack/react-start/server-entry";
 import { routeAgentRequest } from "agents";
-import { type AgentPrincipal, authoriseAgentRequest, VISITOR_ID_HEADER } from "./agent-auth.ts";
+import { authoriseAgentRequest, withPrincipal } from "./agent-auth.ts";
 import { api } from "./api/index.ts";
 import { handleQueueBatch } from "./queues.ts";
 
@@ -11,6 +11,8 @@ import { handleQueueBatch } from "./queues.ts";
  * `conversation.ts`; ADR-010 is why it lives in `app` at all.
  */
 export { Conversation } from "./conversation.ts";
+/** The usage counter, re-exported for the same reason. */
+export { UsageLimiter } from "./usage-limiter.ts";
 
 /**
  * The Worker entry.
@@ -40,7 +42,7 @@ const entry = createServerEntry({
       if (!principal) {
         return new Response("Not authorised for this conversation", { status: 403 });
       }
-      const routed = await routeAgentRequest(withVisitorId(request, principal), env);
+      const routed = await routeAgentRequest(withPrincipal(request, principal), env);
       return routed ?? new Response("No such agent", { status: 404 });
     }
 
@@ -55,24 +57,3 @@ export default {
   fetch: (request: Request, ...rest: never[]) => entry.fetch(request, ...rest),
   queue: handleQueueBatch,
 };
-
-/**
- * Stamp the verified visitor id onto the request the agent will see.
- *
- * `onChatMessage` receives only client-supplied data, so a visitor id read from
- * the message body is worth exactly as much as the socket that sent it. The
- * Durable Object reads this header in `onConnect` instead. Setting it on a fresh
- * `Headers` overwrites any value a caller supplied, which is the point: the
- * header is a statement by `app`, not a field a client can fill in.
- *
- * Staff connections carry no visitor, so the header is absent and the agent
- * mints one for the conversation.
- */
-function withVisitorId(request: Request, principal: AgentPrincipal): Request {
-  if (principal.kind !== "visitor") {
-    return request;
-  }
-  const headers = new Headers(request.headers);
-  headers.set(VISITOR_ID_HEADER, principal.visitorId);
-  return new Request(request, { headers });
-}

@@ -1,9 +1,12 @@
 import {
+  clientKey,
   conversationAgentName,
   isAllowedOrigin,
   newConversationId,
   newVisitorId,
   signVisitorToken,
+  solvedOnHost,
+  type TurnstileVerifier,
   type VisitorEnvelope,
   verifyVisitorToken,
   visitorTokenExpiry,
@@ -13,7 +16,6 @@ import {
   widgetConfigSchema,
   widgetSiteKeySchema,
 } from "@cf-chat/shared";
-import type { TurnstileVerifier } from "./turnstile.ts";
 
 /**
  * Why a request was refused.
@@ -95,24 +97,16 @@ export async function mintSession(
     return { ok: false, refusal: "turnstile_failed" };
   }
 
-  const solved = await deps.turnstile.verify(
-    turnstileToken,
-    request.headers.get("cf-connecting-ip"),
-  );
+  const remoteIp = request.headers.get("cf-connecting-ip");
+  const solved = await deps.turnstile.verify(turnstileToken, remoteIp);
   if (!solved.solved) {
     return { ok: false, refusal: "turnstile_failed" };
   }
   // The challenge was solved on a page; that page must be the one asking.
   // Without this, a token solved on one allowlisted site could be presented
   // with another allowlisted site's Origin header from outside a browser.
-  // Cloudflare's test keys answer with a fixed dummy hostname and only ever
-  // verify against test secrets, so they are exempt rather than unusable.
   const expected = new URL(origin).hostname;
-  if (
-    solved.hostname !== null &&
-    solved.hostname !== expected &&
-    !isTurnstileTestKey(config.value.config.turnstileSiteKey)
-  ) {
+  if (!solvedOnHost(solved, expected, config.value.config.turnstileSiteKey)) {
     console.warn("Turnstile solved on another host", { solved: solved.hostname, expected });
     return { ok: false, refusal: "turnstile_failed" };
   }
@@ -121,22 +115,16 @@ export async function mintSession(
     tenantId: config.value.config.tenantId,
     conversationId: newConversationId(),
     visitorId: newVisitorId(),
+    // Signed in here because this is the only Worker that sees the visitor's
+    // own address. `app` counts replies against it and must not have to take a
+    // caller's word for it.
+    clientKey: await clientKey(remoteIp, deps.tokenSecret),
     exp: visitorTokenExpiry(),
   };
   return {
     ok: true,
     value: { token: await signVisitorToken(envelope, deps.tokenSecret), envelope },
   };
-}
-
-/**
- * Cloudflare's documented dummy site keys (`1x…AA`, `1x…BB`, `2x…`, `3x…FF`).
- * Their tokens validate only with the matching dummy secrets, so a production
- * secret can never be fooled by one; the exemption is about dev ergonomics,
- * not trust.
- */
-export function isTurnstileTestKey(siteKey: string): boolean {
-  return /^[123]x0{20}[A-Z]{2}$/.test(siteKey);
 }
 
 /**

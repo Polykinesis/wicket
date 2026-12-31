@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import {
   type ConversationId,
+  clientKey,
   conversationAgentName,
   parseConversationAgentName,
   revocationKvKey,
@@ -33,6 +34,13 @@ export const VISITOR_TOKEN_HEADER = "x-cf-chat-visitor-token";
 export const VISITOR_ID_HEADER = "x-cf-chat-visitor-id";
 
 /**
+ * Who replies on this socket are counted against (`usage.ts`), stamped by `app`
+ * for the same reason as the visitor id.
+ */
+export const USAGE_SESSION_HEADER = "x-cf-chat-usage-session";
+export const USAGE_CLIENT_HEADER = "x-cf-chat-usage-client";
+
+/**
  * Who is allowed to open a socket to a `Conversation`, and as what.
  *
  * The Durable Object takes its tenant from its own name, so whoever chooses the
@@ -48,12 +56,19 @@ export const VISITOR_ID_HEADER = "x-cf-chat-visitor-id";
  * `widget` a convenient place to put the gates, not an authority.
  */
 export type AgentPrincipal =
-  | { readonly kind: "staff"; readonly tenantId: TenantId; readonly userId: UserId }
+  | {
+      readonly kind: "staff";
+      readonly tenantId: TenantId;
+      readonly userId: UserId;
+      readonly clientKey: string;
+    }
   | {
       readonly kind: "visitor";
       readonly tenantId: TenantId;
       readonly conversationId: ConversationId;
       readonly visitorId: VisitorId;
+      /** From the signed token: only `widget` saw the visitor's own address. */
+      readonly clientKey: string;
     };
 
 /** Null means not authorised, for every reason. The caller's answer is one 403. */
@@ -96,7 +111,31 @@ async function authoriseVisitor(token: string, agentName: string): Promise<Agent
     tenantId: visitor.tenantId,
     conversationId: visitor.conversationId,
     visitorId: visitor.visitorId,
+    clientKey: visitor.clientKey,
   };
+}
+
+/**
+ * Stamp what was verified onto the request the agent will see.
+ *
+ * `onChatMessage` receives only client-supplied data, so an identity read from
+ * the message body is worth exactly as much as the socket that sent it. The
+ * Durable Object reads these headers in `onConnect` instead. Each one is a
+ * statement by `app`, so whatever a caller sent under these names is dropped
+ * first, including on the staff path, which has no visitor id to replace it.
+ */
+export function withPrincipal(request: Request, principal: AgentPrincipal): Request {
+  const headers = new Headers(request.headers);
+  headers.delete(VISITOR_ID_HEADER);
+  if (principal.kind === "visitor") {
+    headers.set(VISITOR_ID_HEADER, principal.visitorId);
+  }
+  headers.set(
+    USAGE_SESSION_HEADER,
+    principal.kind === "visitor" ? `visitor:${principal.visitorId}` : `user:${principal.userId}`,
+  );
+  headers.set(USAGE_CLIENT_HEADER, principal.clientKey);
+  return new Request(request, { headers });
 }
 
 /** The step 4 path, unchanged: a dashboard session whose active tenant matches. */
@@ -123,7 +162,12 @@ async function authoriseStaff(
   if (session.tenantId !== tenantId) {
     return null;
   }
-  return { kind: "staff", tenantId, userId: session.userId };
+  return {
+    kind: "staff",
+    tenantId,
+    userId: session.userId,
+    clientKey: await clientKey(request.headers.get("cf-connecting-ip"), env.WIDGET_TOKEN_SECRET),
+  };
 }
 
 /**

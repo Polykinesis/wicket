@@ -30,6 +30,7 @@ function harness(overrides?: {
   row?: Partial<SourceRow>;
   indexer?: FixtureIndexer;
   convert?: IngestDeps["convert"];
+  reserveIndexing?: IngestDeps["reserveIndexing"];
 }) {
   const sourceId = newSourceId();
   const indexer = overrides?.indexer ?? new FixtureIndexer();
@@ -59,6 +60,7 @@ function harness(overrides?: {
     indexer,
     storage: env.KNOWLEDGE,
     convert: overrides?.convert ?? (async () => "# Converted\n\nBody text."),
+    reserveIndexing: overrides?.reserveIndexing ?? (async () => ok(undefined)),
     // A reaped row is gone, so later deliveries see what the consumer would.
     findSource: async (_tenant, id) => (id === sourceId && !reaped.includes(id) ? row : undefined),
     // Applied to the row, not just recorded: a check reads back what the
@@ -122,6 +124,37 @@ describe("ingest", () => {
     expect(done).toBe(true);
     expect(updates.map((u) => u.status)).toEqual(["indexing", "ready"]);
     expect([...indexer.uploaded.values()][0]?.name).toBe(itemName(sourceId, "handbook.md"));
+  });
+
+  it("neither converts nor indexes a file the demo's allowance does not cover", async () => {
+    let converted = false;
+    const { sourceId, row, deps, indexer, updates } = harness({
+      row: { sizeBytes: 5 * 1024 * 1024 },
+      convert: async () => {
+        converted = true;
+        return "text";
+      },
+      reserveIndexing: async () => err({ kind: "refused", message: "Used up for today." }),
+    });
+    await env.KNOWLEDGE.put(row.r2Key, "Refunds take five days.");
+
+    expect(await ingestOne(message(tenantId, sourceId), deps)).toBe(true);
+    expect(converted).toBe(false);
+    expect(indexer.uploaded.size).toBe(0);
+    expect(updates).toEqual([
+      { status: "error", errorCode: "demo_limit", errorMessage: "Used up for today." },
+    ]);
+  });
+
+  it("puts a file back on the queue, unindexed, when the allowance cannot be checked", async () => {
+    const { sourceId, row, deps, indexer } = harness({
+      reserveIndexing: async () => err({ kind: "unavailable", message: "Try again." }),
+    });
+    await env.KNOWLEDGE.put(row.r2Key, "Refunds take five days.");
+
+    expect(await ingestOne(message(tenantId, sourceId), deps)).toBe(false);
+    expect(indexer.uploaded.size).toBe(0);
+    expect(row.status).toBe("uploaded");
   });
 
   it("names the item by source id so two files can share a filename", async () => {

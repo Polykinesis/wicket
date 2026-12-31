@@ -212,7 +212,14 @@ changes), `pnpm --filter @cf-chat/db migrate` (apply to Neon),
    The examples work as they are for local development. They are also where
    the generated `Env` type gets its secret names, so a new secret goes in the
    example first. In production, run `pnpm exec wrangler secret put <NAME>` for
-   each, with the same `WIDGET_TOKEN_SECRET` on both Workers.
+   each, with the same `WIDGET_TOKEN_SECRET` and `TURNSTILE_SECRET_KEY` on both
+   Workers.
+
+   The committed `TURNSTILE_SITE_KEY` belongs to this deployment too. To run
+   your own, create a Turnstile widget that lists the app's hostname and every
+   site the chat is embedded on, then set its site key in
+   `apps/app/wrangler.jsonc` and its secret on both Workers. Locally, the
+   example files use Cloudflare's test keys, which pass everyone.
 
 3. **Migrate, then set the app role's password.** The password is deliberately
    not in the migration:
@@ -221,6 +228,19 @@ changes), `pnpm --filter @cf-chat/db migrate` (apply to Neon),
    pnpm --filter @cf-chat/db migrate
    psql "$DATABASE_URL" -c "ALTER ROLE app_user WITH LOGIN PASSWORD '<secret>';"
    ```
+
+### Demo limits
+
+Signup is open, so `USAGE_LIMITS` in `apps/app/wrangler.jsonc` caps what the
+deployment can spend: replies per visitor, network and day, uploads per
+workspace and network, and bytes indexed per day and month across everyone. One
+Durable Object (`UsageLimiter`) counts them, keyed on a hash of the caller's
+address that is deleted when its day ends. If the counter or the setting is
+unavailable, paid calls are refused. The committed values are set to stay inside
+Cloudflare's free allowances, and limit messages tell visitors so.
+
+To try other values locally, put the whole object as one line of JSON in
+`apps/app/.dev.vars` as `USAGE_LIMITS`.
 
 ### CI and deploys
 

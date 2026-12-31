@@ -1,5 +1,6 @@
 /**
- * The Turnstile seam.
+ * The Turnstile seam, server side. Two Workers verify with it: `widget` before
+ * it mints a visitor token, and `app` before it creates a workspace.
  *
  * An interface with a fixture, following the rule that tests use fixture
  * implementations and never live bindings, the same way `Retriever`,
@@ -21,6 +22,33 @@ export type TurnstileOutcome =
 export interface TurnstileVerifier {
   /** Whether the token is a genuine, unspent solve for this site, and where it was solved. */
   verify(token: string, remoteIp: string | null): Promise<TurnstileOutcome>;
+}
+
+/**
+ * Whether the challenge was solved on the page that is asking.
+ *
+ * Without this, a token solved on one of our pages could be presented to
+ * another from outside a browser. Cloudflare's test keys answer with a fixed
+ * dummy hostname and only ever verify against test secrets, so they are exempt
+ * rather than unusable. A response that carried no hostname passes: only a
+ * contradicting one fails.
+ */
+export function solvedOnHost(
+  outcome: { readonly hostname: string | null },
+  expected: string,
+  siteKey: string,
+): boolean {
+  return outcome.hostname === null || outcome.hostname === expected || isTurnstileTestKey(siteKey);
+}
+
+/**
+ * Cloudflare's documented dummy site keys (`1x…AA`, `1x…BB`, `2x…`, `3x…FF`).
+ * Their tokens validate only with the matching dummy secrets, so a production
+ * secret can never be fooled by one; the exemption is about dev ergonomics,
+ * not trust.
+ */
+export function isTurnstileTestKey(siteKey: string): boolean {
+  return /^[123]x0{20}[A-Z]{2}$/.test(siteKey);
 }
 
 const SITEVERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify";

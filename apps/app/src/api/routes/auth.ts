@@ -1,3 +1,4 @@
+import { env } from "cloudflare:workers";
 import {
   type Db,
   findTenantBySlug,
@@ -11,7 +12,9 @@ import {
 import {
   AppError,
   absentUserHash,
+  CloudflareTurnstile,
   clearedSessionCookie,
+  clientKey,
   hashPassword,
   loginInput,
   newTenantId,
@@ -19,11 +22,13 @@ import {
   sessionCookie,
   signupInput,
   slugify,
+  solvedOnHost,
   unsafeTenantId,
   unsafeUserId,
   verifyPassword,
 } from "@cf-chat/shared";
 import { Hono } from "hono";
+import { liveUsageGate, requireUsage } from "../../usage.ts";
 import { withDb } from "../db.ts";
 import { requireSession, type SessionVariables } from "../middleware/session.ts";
 import { issueSession, revokeSession } from "../session.ts";
@@ -42,13 +47,36 @@ async function reserveSlug(db: Db, name: string): Promise<string> {
 
 const auth = new Hono<{ Variables: SessionVariables }>();
 
+/**
+ * Turnstile, before anything is read or written. The same challenge the widget
+ * asks of visitors: signup is public, and without it a script can create
+ * workspaces as fast as it can change address.
+ */
+async function requireHuman(token: string, ip: string | null, host: string): Promise<void> {
+  const turnstile = new CloudflareTurnstile(env.TURNSTILE_SECRET_KEY);
+  const outcome = await turnstile.verify(token, ip);
+  if (!outcome.solved || !solvedOnHost(outcome, host, env.TURNSTILE_SITE_KEY)) {
+    throw new AppError("forbidden", "Could not confirm you are human. Please try again.");
+  }
+}
+
+/** The public key the signup page needs before it can render the challenge. */
+auth.get("/challenge", (c) => c.json({ turnstileSiteKey: env.TURNSTILE_SITE_KEY }));
+
 auth.post("/signup", async (c) => {
   const input = await parseBody(c, signupInput);
+  const ip = c.req.header("cf-connecting-ip") ?? null;
+  await requireHuman(input.turnstileToken, ip, new URL(c.req.url).hostname);
+  const client = await clientKey(ip, env.WIDGET_TOKEN_SECRET);
 
   const result = await withDb(async (db) => {
     if (await findUserByEmail(db, input.email)) {
       throw new AppError("conflict", "An account with that email already exists");
     }
+
+    // After the check above, so retyping an address that is already registered
+    // does not use up one of the network's signups.
+    requireUsage(await liveUsageGate().signup(client));
 
     const slug = await reserveSlug(db, input.tenantName);
     const tenantId = newTenantId();

@@ -15,16 +15,25 @@ import {
   newVisitorId,
   parseConversationAgentName,
   type TenantId,
+  UNKNOWN_CLIENT,
   type VisitorId,
   visitorIdSchema,
 } from "@cf-chat/shared";
 import { AIChatAgent } from "@cloudflare/ai-chat";
-import type { Connection, ConnectionContext } from "agents";
+import { type Connection, type ConnectionContext, getCurrentAgent } from "agents";
 import { createUIMessageStream, createUIMessageStreamResponse, type UIMessage } from "ai";
 import { createWorkersAI } from "workers-ai-provider";
-import { VISITOR_ID_HEADER } from "./agent-auth.ts";
+import { USAGE_CLIENT_HEADER, USAGE_SESSION_HEADER, VISITOR_ID_HEADER } from "./agent-auth.ts";
 import { withDb } from "./api/db.ts";
 import { readVisitorPage } from "./page-context.ts";
+import { boundMessages, boundRetriever } from "./reply-window.ts";
+import {
+  liveUsageGate,
+  type ReplyCaller,
+  UNAVAILABLE_MESSAGE,
+  type UsageGate,
+  type UsageLimits,
+} from "./usage.ts";
 
 /**
  * Persisted agent state.
@@ -66,6 +75,23 @@ export class Conversation extends AIChatAgent<Cloudflare.Env, ConversationState>
   };
 
   /**
+   * Only this class may write agent state.
+   *
+   * The Agents SDK accepts a state message from any connected client and
+   * replaces the whole of it. Here that would hand a visitor their own
+   * escalation thresholds, a visitor id of their choosing, and `tenantName`,
+   * which goes into the system prompt at whatever length they like. The widget
+   * never writes state, so refusing costs nothing. Rejected here rather than by
+   * marking connections read-only, because that also blocks the writes this
+   * class makes while handling a visitor's message.
+   */
+  override validateStateChange(_next: ConversationState, source: Connection | "server"): void {
+    if (source !== "server") {
+      throw new Error("Conversation state is written by the server only");
+    }
+  }
+
+  /**
    * The only trustworthy moment to learn who the visitor is.
    *
    * `onChatMessage` sees nothing but client-supplied data, so a visitor id taken
@@ -77,8 +103,15 @@ export class Conversation extends AIChatAgent<Cloudflare.Env, ConversationState>
    * Written to agent state rather than an instance field because the object
    * hibernates between messages and would lose a field (ADR-014).
    */
-  override async onConnect(_connection: Connection, ctx: ConnectionContext): Promise<void> {
+  override async onConnect(connection: Connection, ctx: ConnectionContext): Promise<void> {
     this.#rememberVisitor(ctx.request.headers.get(VISITOR_ID_HEADER));
+    // On the connection, not in agent state, because it describes this socket
+    // and not the conversation: two people can have one conversation open. It
+    // survives hibernation, and no client message can write to it.
+    connection.setState({
+      sessionKey: ctx.request.headers.get(USAGE_SESSION_HEADER) ?? UNKNOWN_CLIENT,
+      clientKey: ctx.request.headers.get(USAGE_CLIENT_HEADER) ?? UNKNOWN_CLIENT,
+    } satisfies ReplyCaller);
   }
 
   override async onChatMessage(_onFinish: unknown): Promise<Response> {
@@ -101,14 +134,38 @@ export class Conversation extends AIChatAgent<Cloudflare.Env, ConversationState>
     }
     const { tenantId, conversationId } = identity;
 
-    const messages = toGeneratorMessages(this.messages);
+    let usage: UsageGate;
+    try {
+      usage = liveUsageGate();
+    } catch (cause) {
+      // Answered rather than thrown, which would leave the visitor waiting on a
+      // reply that never arrives.
+      console.error("USAGE_LIMITS is missing or invalid, refusing to reply", cause);
+      return plainReply(UNAVAILABLE_MESSAGE);
+    }
+    const { replies } = usage.limits;
+
+    const bounded = boundMessages(toGeneratorMessages(this.messages), replies);
+    if (!bounded.ok) {
+      return plainReply(
+        `That message is too long for the demo. Please keep it under ${replies.maxQuestionChars} characters.`,
+      );
+    }
+    const messages = bounded.value;
     if (messages.length === 0) {
       return new Response("No message to answer", { status: 400 });
     }
 
+    // Everything past this line can cost money: the search, the query rewrite
+    // inside it, and the answer.
+    const reserved = await usage.reply(currentCaller());
+    if (!reserved.ok) {
+      return plainReply(reserved.error.message);
+    }
+
     const thresholds = await this.#thresholds(tenantId);
-    const generator = this.#generator();
-    const retriever = new AISearchRetriever(env.AI_SEARCH);
+    const generator = this.#generator(replies);
+    const retriever = boundRetriever(new AISearchRetriever(env.AI_SEARCH), replies.maxSourceChars);
     const visitorId = this.#visitorId();
     const page = readVisitorPage(this.messages.at(-1));
 
@@ -252,13 +309,14 @@ export class Conversation extends AIChatAgent<Cloudflare.Env, ConversationState>
    * `wrangler.jsonc`, so a missing one is a deploy-time mistake rather than a
    * silent fallback to something nobody chose.
    */
-  #generator(): WorkersAIGenerator {
+  #generator(limits: UsageLimits["replies"]): WorkersAIGenerator {
     const workersai = createWorkersAI({
       binding: env.AI,
       gateway: { id: env.AI_GATEWAY_ID },
     });
     const modelId = env.REPLY_MODEL_ID;
     return new WorkersAIGenerator(workersai(modelId), modelId, {
+      maxOutputTokens: limits.maxOutputTokens,
       ...(this.state?.tenantName ? { tenantName: this.state.tenantName } : {}),
     });
   }
@@ -293,6 +351,35 @@ export class Conversation extends AIChatAgent<Cloudflare.Env, ConversationState>
       console.error("Could not enqueue turn analytics", { conversationId, cause });
     }
   }
+}
+
+/**
+ * Who the current turn is counted against.
+ *
+ * A turn the SDK starts by itself has no connection. It still costs money, so
+ * it is counted, against the allowance shared by every caller we cannot name.
+ */
+function currentCaller(): ReplyCaller {
+  const { connection } = getCurrentAgent();
+  const state = connection?.state as Partial<ReplyCaller> | null | undefined;
+  return {
+    sessionKey: state?.sessionKey ?? UNKNOWN_CLIENT,
+    clientKey: state?.clientKey ?? UNKNOWN_CLIENT,
+  };
+}
+
+/** A fixed sentence in the shape of a reply. No search, no model, no cost. */
+function plainReply(text: string): Response {
+  const id = crypto.randomUUID();
+  return createUIMessageStreamResponse({
+    stream: createUIMessageStream({
+      execute: ({ writer }) => {
+        writer.write({ type: "text-start", id });
+        writer.write({ type: "text-delta", id, delta: text });
+        writer.write({ type: "text-end", id });
+      },
+    }),
+  });
 }
 
 function safeDecode(value: string): string {

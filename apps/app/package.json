@@ -17,6 +17,7 @@
     "@cf-chat/reply-loop": "workspace:*",
     "@cf-chat/retrieval": "workspace:*",
     "@cf-chat/shared": "workspace:*",
+    "@cf-chat/widget-ui": "workspace:*",
     "@cloudflare/ai-chat": "0.11.0",
     "@modelcontextprotocol/client": "2.0.0",
     "@modelcontextprotocol/sdk": "1.30.0",

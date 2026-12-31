@@ -10,20 +10,54 @@ import { defineConfig } from "vitest/config";
  * which run locally. Tests import modules directly and get only the bindings
  * below. Tests that need Postgres live in packages/db, guarded on
  * TEST_DATABASE_URL.
+ *
+ * `main` is a test entry that exports only the Durable Object classes, so the
+ * usage counter and the reply loop run against real SQLite storage. AI Search
+ * stays undeclared and AI is a stub that refuses, so a test that gets past the
+ * limits fails there and cannot spend anything.
  */
 export default defineConfig({
   plugins: [
     cloudflareTest({
       singleWorker: true,
+      main: "./test/worker.ts",
       miniflare: {
         compatibilityDate: "2026-08-22",
         compatibilityFlags: ["nodejs_compat"],
         kvNamespaces: ["KV"],
         r2Buckets: ["KNOWLEDGE"],
+        // Present because the model provider checks for a binding up front.
+        serviceBindings: { AI: () => new Response("No model in tests", { status: 503 }) },
+        durableObjects: {
+          CONVERSATION: { className: "Conversation", useSQLite: true },
+          USAGE: { className: "UsageLimiter", useSQLite: true },
+        },
         bindings: {
           SESSION_SECRET: "test-secret-not-a-real-key",
           WIDGET_TOKEN_SECRET: "test-widget-secret-not-a-real-key",
-          TURNSTILE_SITE_KEY: "1x00000000000000000000AA",
+          TURNSTILE_SITE_KEY: "0x-public-site-key",
+          TURNSTILE_SECRET_KEY: "test-turnstile-secret-not-a-real-key",
+          AI_GATEWAY_ID: "default",
+          REPLY_MODEL_ID: "test-model",
+          USAGE_LIMITS: {
+            signups: { perClientPerDay: 2, perDay: 5 },
+            uploads: {
+              perClientPerDay: 3,
+              perWorkspacePerDay: 3,
+              extensions: [".md", ".txt"],
+              maxFileBytes: 1000,
+            },
+            indexing: { bytesPerDay: 2000, bytesPerMonth: 5000 },
+            replies: {
+              perSessionPerDay: 2,
+              perClientPerDay: 3,
+              perDay: 5,
+              maxQuestionChars: 100,
+              maxHistoryChars: 200,
+              maxSourceChars: 400,
+              maxOutputTokens: 50,
+            },
+          },
         },
       },
     }),

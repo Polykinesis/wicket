@@ -59,7 +59,7 @@ function loadTurnstile(): Promise<TurnstileApi> {
         scriptLoad = null; // Let the next solve try again.
         reject(new Error("Turnstile script failed to load"));
       };
-      document.head.append(script);
+      document.head.appendChild(script);
     });
   }
   return scriptLoad;

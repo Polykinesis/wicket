@@ -14,6 +14,8 @@ export const signupInput = z.object({
   password: newPassword,
   name: z.string().trim().min(1).max(120),
   tenantName: z.string().trim().min(1).max(120),
+  /** Turnstile documents 2048 characters as the longest token it issues. */
+  turnstileToken: z.string().min(1).max(2048),
 });
 
 export const loginInput = z.object({

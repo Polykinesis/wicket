@@ -23,6 +23,7 @@ function envelope(overrides: Partial<VisitorEnvelope> = {}): VisitorEnvelope {
     tenantId: newTenantId(),
     conversationId: newConversationId(),
     visitorId: newVisitorId(),
+    clientKey: "client-key",
     exp: Math.floor(Date.now() / 1000) + 600,
     ...overrides,
   };

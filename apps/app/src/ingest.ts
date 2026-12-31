@@ -15,6 +15,7 @@ import {
 } from "@cf-chat/shared";
 import { z } from "zod";
 import { withDb } from "./api/db.ts";
+import { liveUsageGate, type UsageResult } from "./usage.ts";
 import { liveProjectionDeps, projectWidgetConfigQuietly } from "./widget-config.ts";
 
 /**
@@ -80,6 +81,14 @@ export interface IngestDeps {
   readonly indexer: Indexer;
   readonly storage: Pick<R2Bucket, "get" | "delete">;
   readonly convert: (filename: string, blob: Blob) => Promise<string>;
+  /**
+   * Takes the file out of the demo's shared allowance. Every upload attempt
+   * calls it, because every attempt can be billed.
+   */
+  readonly reserveIndexing: (file: {
+    readonly filename: string;
+    readonly sizeBytes: number;
+  }) => Promise<UsageResult>;
   readonly findSource: (tenantId: TenantId, sourceId: SourceId) => Promise<SourceRow | undefined>;
   readonly setStatus: (
     tenantId: TenantId,
@@ -180,6 +189,27 @@ async function handleIndex(message: IndexMessage, deps: IngestDeps): Promise<boo
   // question the check messages ask.
   if (row.status === "indexing" && row.aiSearchItemId) {
     return settle(tenantId, sourceId, row.aiSearchItemId, 1, deps);
+  }
+
+  // Before the conversion as well as the upload: converting can call a model
+  // too. This is the one place a file reaches either, so it is the one place
+  // the allowance has to hold.
+  const reserved = await deps.reserveIndexing(row);
+  if (!reserved.ok) {
+    if (reserved.error.kind === "unavailable") {
+      await deps.setStatus(tenantId, sourceId, {
+        status: "uploaded",
+        errorCode: "retrying",
+        errorMessage: reserved.error.message,
+      });
+      return false;
+    }
+    await deps.setStatus(tenantId, sourceId, {
+      status: "error",
+      errorCode: "demo_limit",
+      errorMessage: reserved.error.message,
+    });
+    return true;
   }
 
   await deps.setStatus(tenantId, sourceId, { status: "indexing" });
@@ -513,6 +543,9 @@ export function liveIngestDeps(): IngestDeps {
       }
       return result.data;
     },
+    // Resolved per call: a bad `USAGE_LIMITS` should fail the upload that needs
+    // it, not the deletes and checks that share this queue.
+    reserveIndexing: (file) => liveUsageGate().indexing(file),
     findSource: (tenantId, sourceId) => withDb((db) => findSource(db, tenantId, sourceId)),
     // Writes go through withTenant because the RLS policies require the GUC.
     setStatus: async (tenantId, sourceId, update) => {

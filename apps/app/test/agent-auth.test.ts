@@ -16,8 +16,11 @@ import { describe, expect, it } from "vitest";
 import {
   authoriseAgentRequest,
   conversationNameFrom,
+  USAGE_CLIENT_HEADER,
+  USAGE_SESSION_HEADER,
   VISITOR_ID_HEADER,
   VISITOR_TOKEN_HEADER,
+  withPrincipal,
 } from "../src/agent-auth.ts";
 
 const tenantId = newTenantId();
@@ -35,6 +38,7 @@ async function visitorToken(
       tenantId: overrides.tenantId ?? tenantId,
       conversationId: overrides.conversationId ?? conversationId,
       visitorId: newVisitorId(),
+      clientKey: "client-key",
       exp: visitorTokenExpiry(),
     },
     env.WIDGET_TOKEN_SECRET,
@@ -87,6 +91,7 @@ describe("authoriseAgentRequest, visitor path", () => {
         tenantId,
         conversationId,
         visitorId: newVisitorId(),
+        clientKey: "client-key",
         exp: visitorTokenExpiry(),
       },
       env.SESSION_SECRET,
@@ -101,6 +106,7 @@ describe("authoriseAgentRequest, visitor path", () => {
         tenantId,
         conversationId,
         visitorId: newVisitorId(),
+        clientKey: "client-key",
         exp: Math.floor(Date.now() / 1000) - 1,
       },
       env.WIDGET_TOKEN_SECRET,
@@ -195,5 +201,40 @@ describe("rebuilding an upgrade request with an extra header", () => {
     expect(rebuilt.headers.get("upgrade")).toBe("websocket");
     expect(rebuilt.headers.get(VISITOR_ID_HEADER)).toBe("the-verified-one");
     expect(rebuilt.url).toBe(original.url);
+  });
+});
+
+describe("withPrincipal", () => {
+  const spoofed = {
+    [VISITOR_ID_HEADER]: "spoofed",
+    [USAGE_SESSION_HEADER]: "spoofed",
+    [USAGE_CLIENT_HEADER]: "spoofed",
+  };
+
+  it("states who a visitor is, over anything the caller claimed", () => {
+    const visitorId = newVisitorId();
+    const stamped = withPrincipal(new Request("https://app.example.com/", { headers: spoofed }), {
+      kind: "visitor",
+      tenantId,
+      conversationId,
+      visitorId,
+      clientKey: "from-the-token",
+    });
+    expect(stamped.headers.get(VISITOR_ID_HEADER)).toBe(visitorId);
+    expect(stamped.headers.get(USAGE_SESSION_HEADER)).toBe(`visitor:${visitorId}`);
+    expect(stamped.headers.get(USAGE_CLIENT_HEADER)).toBe("from-the-token");
+  });
+
+  it("does not let staff choose a visitor id or a counter", () => {
+    const userId = newUserId();
+    const stamped = withPrincipal(new Request("https://app.example.com/", { headers: spoofed }), {
+      kind: "staff",
+      tenantId,
+      userId,
+      clientKey: "hashed-address",
+    });
+    expect(stamped.headers.get(VISITOR_ID_HEADER)).toBeNull();
+    expect(stamped.headers.get(USAGE_SESSION_HEADER)).toBe(`user:${userId}`);
+    expect(stamped.headers.get(USAGE_CLIENT_HEADER)).toBe("hashed-address");
   });
 });

@@ -1,6 +1,7 @@
 import { env } from "cloudflare:test";
 import {
   conversationAgentName,
+  FixtureTurnstile,
   newConversationId,
   newTenantId,
   newVisitorId,
@@ -13,7 +14,6 @@ import {
 } from "@cf-chat/shared";
 import { beforeEach, describe, expect, it } from "vitest";
 import { admitSocket, type GateDeps, mintSession, readConfig } from "../src/gate.ts";
-import { FixtureTurnstile } from "../src/turnstile.ts";
 
 const tenantId = newTenantId();
 const ORIGIN = "https://acme.example.com";
@@ -92,6 +92,28 @@ describe("mintSession", () => {
     });
     await mintSession(deps(turnstile), withIp, "turnstile-token");
     expect(turnstile.seen).toEqual([{ token: "turnstile-token", remoteIp: "203.0.113.7" }]);
+  });
+
+  it("signs a hash of the visitor's address into the token, never the address", async () => {
+    const from = (ip: string) =>
+      new Request(`https://widget.example.com/session?k=${siteKey}`, {
+        headers: { origin: ORIGIN, "cf-connecting-ip": ip },
+      });
+    const mint = async (ip: string) => {
+      const minted = await mintSession(deps(), from(ip), "turnstile-token");
+      if (!minted.ok) throw new Error(minted.refusal);
+      return minted.value;
+    };
+    const [first, again, other] = [
+      await mint("203.0.113.7"),
+      await mint("203.0.113.7"),
+      await mint("203.0.113.8"),
+    ];
+    // A new session is a new visitor from the same place.
+    expect(again.envelope.visitorId).not.toBe(first.envelope.visitorId);
+    expect(again.envelope.clientKey).toBe(first.envelope.clientKey);
+    expect(other.envelope.clientKey).not.toBe(first.envelope.clientKey);
+    expect(atob(first.token.split(".")[0] ?? "")).not.toContain("203.0.113.7");
   });
 
   it("refuses an origin that is not on the allowlist", async () => {
@@ -188,6 +210,7 @@ describe("admitSocket", () => {
         tenantId: overrides.tenantId ?? tenantId,
         conversationId: newConversationId(),
         visitorId: newVisitorId(),
+        clientKey: "client-key",
         exp: visitorTokenExpiry(),
       },
       env.WIDGET_TOKEN_SECRET,
@@ -232,6 +255,7 @@ describe("admitSocket", () => {
         tenantId,
         conversationId: newConversationId(),
         visitorId: newVisitorId(),
+        clientKey: "client-key",
         exp: Math.floor(Date.now() / 1000) - 1,
       },
       env.WIDGET_TOKEN_SECRET,
@@ -248,6 +272,7 @@ describe("admitSocket", () => {
         tenantId,
         conversationId: newConversationId(),
         visitorId: newVisitorId(),
+        clientKey: "client-key",
         exp: visitorTokenExpiry(),
       },
       "a-different-secret",

@@ -71,4 +71,12 @@ export interface SourceSummary {
 
 export interface SourcesResponse {
   readonly sources: readonly SourceSummary[];
+  readonly accepts: {
+    readonly extensions: readonly string[];
+    readonly maxFileBytes: number;
+  };
+}
+
+export interface ChallengeResponse {
+  readonly turnstileSiteKey: string;
 }

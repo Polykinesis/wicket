@@ -40,6 +40,7 @@ function Sources() {
   const navigate = useNavigate();
   const fileInput = useRef<HTMLInputElement>(null);
   const [sources, setSources] = useState<readonly SourceSummary[] | null>(null);
+  const [accepts, setAccepts] = useState<SourcesResponse["accepts"] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
 
@@ -47,6 +48,7 @@ function Sources() {
     try {
       const data = await apiFetch<SourcesResponse>("/api/sources");
       setSources(data.sources);
+      setAccepts(data.accepts);
       return data.sources;
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 401) {
@@ -113,13 +115,21 @@ function Sources() {
     <main>
       <h1>Knowledge sources</h1>
       <p className="lede">
-        Files uploaded here are indexed and become the answers the widget gives. Markdown, text,
-        HTML, CSV, PDF and Office documents, up to 10MB each.
+        Files uploaded here are indexed and become the answers the widget gives.
+        {accepts
+          ? ` This is a shared demo, so uploads are limited to ${accepts.extensions.join(", ")} files of up to ${formatSize(accepts.maxFileBytes)}, a few a day.`
+          : null}
       </p>
 
       <label>
         Add a file
-        <input ref={fileInput} type="file" onChange={onPick} disabled={uploading} />
+        <input
+          ref={fileInput}
+          type="file"
+          accept={accepts?.extensions.join(",")}
+          onChange={onPick}
+          disabled={uploading}
+        />
       </label>
       {uploading ? <p className="lede">Uploading...</p> : null}
       {error ? <p className="error">{error}</p> : null}

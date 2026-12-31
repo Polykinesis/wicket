@@ -1,7 +1,6 @@
-import { isAllowedOrigin } from "@cf-chat/shared";
+import { CloudflareTurnstile, isAllowedOrigin } from "@cf-chat/shared";
 import { admitSocket, type GateDeps, mintSession, readConfig } from "./gate.ts";
 import { SOCKET_REFUSED_CODE } from "./socket.ts";
-import { CloudflareTurnstile } from "./turnstile.ts";
 
 /**
  * The widget Worker: the edge a visitor's browser actually talks to.

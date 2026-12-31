@@ -33,6 +33,12 @@ export interface VisitorEnvelope {
   readonly tenantId: TenantId;
   readonly conversationId: ConversationId;
   readonly visitorId: VisitorId;
+  /**
+   * The visitor's network, hashed (`client-key.ts`). Reply limits count against
+   * it as well as against `visitorId`, because a visitor can throw a token away
+   * and be minted a new id, but still arrives from the same place.
+   */
+  readonly clientKey: string;
   /** Expiry, unix seconds. */
   readonly exp: number;
 }
@@ -54,6 +60,7 @@ const wireSchema = z.object({
   tid: tenantIdSchema,
   cid: conversationIdSchema,
   vid: visitorIdSchema,
+  ck: z.string().min(1).max(64),
   exp: z.int().positive(),
 });
 
@@ -70,6 +77,7 @@ export async function signVisitorToken(envelope: VisitorEnvelope, secret: string
         tid: envelope.tenantId,
         cid: envelope.conversationId,
         vid: envelope.visitorId,
+        ck: envelope.clientKey,
         exp: envelope.exp,
       }),
     ),
@@ -121,6 +129,7 @@ export async function verifyVisitorToken(
     tenantId: parsed.data.tid,
     conversationId: parsed.data.cid,
     visitorId: parsed.data.vid,
+    clientKey: parsed.data.ck,
     exp: parsed.data.exp,
   };
 }

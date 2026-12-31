@@ -4,8 +4,8 @@ import type { SourceRow } from "@cf-chat/db/schema";
 import { AISearchIndexer } from "@cf-chat/retrieval";
 import {
   AppError,
+  clientKey,
   contentTypeForSourceFile,
-  INBOUND_MAX_BYTES,
   isSupportedSourceFile,
   markdownFilename,
   newSourceId,
@@ -17,6 +17,7 @@ import {
 } from "@cf-chat/shared";
 import { Hono } from "hono";
 import { itemName, needsConversion } from "../../ingest.ts";
+import { liveUsageGate, requireUsage } from "../../usage.ts";
 import { withDb } from "../db.ts";
 import { requireSession, type SessionVariables } from "../middleware/session.ts";
 
@@ -56,7 +57,10 @@ function toSummary(row: SourceRow) {
 sources.get("/", requireSession, async (c) => {
   const tenantId = activeTenant(c.get("session").tenantId);
   const rows = await withDb((db) => listSources(db, tenantId));
-  return c.json({ sources: rows.map(toSummary) });
+  // Sent with the list so the page describes the limits that are in force
+  // rather than a copy of them.
+  const { extensions, maxFileBytes } = liveUsageGate().limits.uploads;
+  return c.json({ sources: rows.map(toSummary), accepts: { extensions, maxFileBytes } });
 });
 
 /**
@@ -85,17 +89,21 @@ sources.put("/", requireSession, async (c) => {
   if (!Number.isInteger(declaredLength) || declaredLength <= 0) {
     throw new AppError("validation", "A content-length header is required");
   }
-  if (declaredLength > INBOUND_MAX_BYTES) {
-    throw new AppError(
-      "validation",
-      `File is larger than the ${Math.floor(INBOUND_MAX_BYTES / 1024 / 1024)}MB limit`,
-    );
-  }
-
   const body = c.req.raw.body;
   if (!body) {
     throw new AppError("validation", "Request body is empty");
   }
+
+  // Last of the checks and before a byte is stored, so a request that was going
+  // to be rejected anyway does not use up one of the caller's uploads.
+  requireUsage(
+    await liveUsageGate().upload({
+      clientKey: await clientKey(c.req.header("cf-connecting-ip"), env.WIDGET_TOKEN_SECRET),
+      tenantId,
+      filename,
+      sizeBytes: declaredLength,
+    }),
+  );
 
   const sourceId = newSourceId();
   const contentType = contentTypeForSourceFile(filename);
