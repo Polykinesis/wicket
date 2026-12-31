@@ -1,9 +1,9 @@
 import { FixtureRetriever, type RetrievedChunk } from "@cf-chat/retrieval";
-import { DEFAULT_ESCALATION_THRESHOLDS, newTenantId } from "@cf-chat/shared";
+import { DEFAULT_ESCALATION_THRESHOLDS, newTenantId, ok } from "@cf-chat/shared";
 import { describe, expect, it } from "vitest";
 import { FixtureGenerator } from "../src/fixture.ts";
 import { runTurn, type TurnEvent, type TurnSummary } from "../src/turn.ts";
-import type { GeneratorMessage } from "../src/types.ts";
+import type { GenerationChunk, Generator, GeneratorMessage } from "../src/types.ts";
 
 const tenantId = newTenantId();
 const thresholds = DEFAULT_ESCALATION_THRESHOLDS;
@@ -36,6 +36,19 @@ async function collect(events: AsyncIterable<TurnEvent>) {
     if (event.type === "done") summary = event.summary;
   }
   return { all, text, summary };
+}
+
+/** A model that says exactly this. `FixtureGenerator` always has an answer. */
+function streaming(chunks: readonly GenerationChunk[]): Generator {
+  return {
+    modelId: "fixture/exact",
+    stream: async () =>
+      ok(
+        (async function* () {
+          yield* chunks;
+        })(),
+      ),
+  };
 }
 
 function ask(content: string): GeneratorMessage[] {
@@ -226,6 +239,55 @@ describe("runTurn", () => {
 
     expect(summary?.decision.escalate).toBe(true);
     expect(summary?.confidence).toBeNull();
+  });
+
+  it.each([
+    ["nothing", []],
+    ["only whitespace", [{ type: "text-delta", text: " \n" }]],
+  ] satisfies [string, GenerationChunk[]][])(
+    "does not count a confident report as an answer when the model wrote %s",
+    async (_wrote, written) => {
+      const { all, text, summary } = await collect(
+        runTurn({
+          tenantId,
+          messages: ask("refunds"),
+          retriever: new FixtureRetriever(knowledge),
+          generator: streaming([
+            ...written,
+            { type: "self-report", report: { confidence: 0.95, needsHuman: false, reason: null } },
+          ]),
+          thresholds,
+        }),
+      );
+
+      expect(summary?.decision).toMatchObject({ escalate: true, rule: "no_self_report" });
+      expect(summary?.confidence).toBeNull();
+      expect(all.filter((e) => e.type === "escalation")).toHaveLength(1);
+      expect(text).toContain("pass you to someone");
+      expect(summary?.answer).toBe(text.trim());
+    },
+  );
+
+  it("keeps the model's own reason when it asked for a person without answering", async () => {
+    const { summary } = await collect(
+      runTurn({
+        tenantId,
+        messages: ask("refunds"),
+        retriever: new FixtureRetriever(knowledge),
+        generator: streaming([
+          {
+            type: "self-report",
+            report: { confidence: 0.9, needsHuman: true, reason: "Needs an account change." },
+          },
+        ]),
+        thresholds,
+      }),
+    );
+
+    expect(summary?.decision).toMatchObject({
+      rule: "model_requested_human",
+      reason: "Needs an account change.",
+    });
   });
 
   it("passes the whole window to retrieval so follow-ups can be rewritten", async () => {

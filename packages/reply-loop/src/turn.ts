@@ -207,11 +207,29 @@ export async function* runTurn(input: TurnInput): AsyncIterable<TurnEvent> {
 
   // A failed stream cannot have produced a trustworthy report even if one
   // arrived, so it is dropped rather than being allowed to pass signal 2.
-  const decision = checkSelfReport(failed ? null : report, input.thresholds);
+  const reported = checkSelfReport(failed ? null : report, input.thresholds);
+  const answered = answer.trim().length > 0;
+  // A confident report with no answer in front of it is not an answer. Let
+  // through, it would be logged as a success while the visitor saw nothing. It
+  // is handled like a generator that failed before speaking.
+  const decision: EscalationDecision =
+    answered || reported.escalate
+      ? reported
+      : {
+          escalate: true,
+          signal: 2,
+          rule: "no_self_report",
+          reason: "The assistant could not answer just now.",
+        };
   if (decision.escalate) {
-    // No canned text here: the visitor already has the model's answer. Adding a
-    // second paragraph contradicting it reads worse than a quiet handoff.
-    yield { type: "escalation", decision };
+    if (answered) {
+      // No canned text here: the visitor already has the model's answer. Adding a
+      // second paragraph contradicting it reads worse than a quiet handoff.
+      yield { type: "escalation", decision };
+    } else {
+      answer = handoffText(decision);
+      yield* handoff(decision);
+    }
   }
 
   yield {
@@ -222,7 +240,7 @@ export async function* runTurn(input: TurnInput): AsyncIterable<TurnEvent> {
       topScore: assessment.topScore,
       scoreKind: assessment.scoreKind,
       chunkCount: chunks.length,
-      confidence: failed ? null : (report?.confidence ?? null),
+      confidence: failed || !answered ? null : (report?.confidence ?? null),
       decision,
       modelId,
       thresholdApplied: assessment.thresholdApplied,
